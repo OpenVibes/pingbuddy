@@ -1,0 +1,20 @@
+# PingBuddy server. Settings go in server/.env (copy .env.example); the file is optional.
+name: pingbuddy
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: pingbuddy-api
+    restart: unless-stopped
+    # Host networking lets PingBuddy reach a mail server on the same machine (Smart Mail on 127.0.0.1:8770).
+    # It listens on PINGBUDDY_BIND:PINGBUDDY_PORT (0.0.0.0:8750 by default) over plain HTTP. Keep it on a private
+    # network such as Tailscale or WireGuard, and firewall port 8750 from the internet and the LAN.
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - pingbuddy_data:/data   # database and the key that seals the mail key
+volumes:
+  pingbuddy_data:
