@@ -168,7 +168,7 @@ function mailPanel(s, owner) {
   const key = input("", { type: "password", placeholder: m.key_last4 ? "Saved · ends in " + m.key_last4 : "smk_…", autocomplete: "off", disabled: !owner });
   return panel(
     "Mail link",
-    h("p.muted", {}, "A Smart Mail server sends you results and questions, and brings replies back."),
+    h("p.muted", {}, "A Ping Mail server sends you results and questions, and brings replies back. The Pings page decides what goes."),
     status,
     form(
       [h("label.check", {}, on, h("span", {}, "Send mail")), field("Mail server URL", url), field("Send key", key, "Leave empty to keep the saved key.")],

@@ -36,10 +36,12 @@ def ok(live, key, name, **args):
 
 
 def test_mcp_tools_by_scope(live):
-    read = {"overview", "list_tasks", "get_task", "list_runs", "get_run", "next_runs", "list_agents", "get_agent"}
+    read = {"overview", "list_tasks", "get_task", "list_runs", "get_run", "next_runs", "list_agents", "get_agent",
+            "list_pings"}  # contract 1.3
     write = {"create_task", "update_task", "delete_task", "run_now", "pause_task", "resume_task", "stop_run", "reply",
              "create_agent", "update_agent", "message_agent", "new_session",  # agent tools: contract 1.1
-             "undo_change"}  # contract 1.2
+             "undo_change",  # contract 1.2
+             "update_pings", "send_digest"}  # contract 1.3
     assert tools(live, live.read_key) == read
     assert tools(live, live.key) == read | write
     good, err = call(live, live.read_key, "create_task", title="X", prompt="Y")
@@ -148,3 +150,14 @@ def test_sse_agent_changed(live):
                    headers={"Authorization": "Bearer " + live.key}).json()
     th.join(10)
     assert frames[-1] == {"type": "agent.changed", "id": a["id"]}
+
+
+def test_mcp_pings_tools(live):
+    out = ok(live, live.key, "update_pings", quiet={"enabled": True, "from": "22:00"}, long_reply_chars=900)
+    assert out["quiet"] == {"enabled": True, "from": "22:00", "to": "08:00"} and out["long_reply_chars"] == 900
+    good, err = call(live, live.key, "update_pings", routes={"reply": {"mail": "sometimes"}})
+    assert not good and "if_long" in err
+    assert ok(live, live.read_key, "list_pings") == {"pings": []}
+    assert ok(live, live.key, "send_digest") == {"ok": False, "error": "Link Ping Mail in Settings first."}
+    act = live.app.state.ws.activity(1)[0]
+    assert act["via"] == "mcp" and act["summary"] == "Changed quiet hours; changed the long-reply length"

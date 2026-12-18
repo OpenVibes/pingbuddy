@@ -8,6 +8,7 @@ import re
 import secrets
 from typing import Any
 
+from . import pingrules
 from . import schedule as sched
 from . import tasteful
 from .db import Actor, Conflict, Invalid, NotFound, iso, jdump, jload
@@ -104,6 +105,7 @@ class Tasks:
         out.update({k: v for k, v in stored.items() if k not in LINKS})
         for k in LINKS:
             out[k].update(stored.get(k) or {})
+        out["pings"] = pingrules.merged(stored.get("pings"))
         return out
 
     def save_config(self, cfg: dict[str, Any]) -> None:
@@ -119,6 +121,7 @@ class Tasks:
             "pingset": {"url": c["pingset"]["url"]},
             "tasteful": {"url": c["tasteful"]["url"], "key_last4": self.vault.open(c["tasteful"]["key"])[-4:],
                          "ok": c["tasteful"]["ok"], "error": c["tasteful"]["error"]},
+            "pings": c["pings"],
         }
 
     def tasteful_target(self) -> tuple[str, str] | None:
@@ -173,6 +176,9 @@ class Tasks:
             key = self.vault.open(t["key"])
             t["ok"], t["error"] = tasteful.check(t["url"], key) if t["url"] and key else (None, "")
             said.append("changed the Tasteful link")
+        if body.get("pings") is not None:
+            new["pings"], parts = pingrules.patch(old["pings"], body["pings"])
+            said += [f"changed {p}" for p in parts]
         if new != old:
             with self.db.tx():
                 self.save_config(new)

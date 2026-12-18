@@ -7,6 +7,7 @@ import posixpath
 import re
 from typing import Any
 
+from . import pingrules
 from . import prompt as P
 from . import tasteful
 from .db import Actor, Conflict, Invalid, NotFound, iso, jdump, jload
@@ -14,7 +15,7 @@ from .tasks import AGENTS, TOOL_NAME
 
 DEFAULTS: dict[str, Any] = {
     "role": "", "agent": "claude", "model": "", "effort": "", "runner": "any", "tools": None, "skills": [],
-    "time_limit_min": 20, "max_turns_per_day": 0, "enabled": True,
+    "time_limit_min": 20, "max_turns_per_day": 0, "enabled": True, "pings": {"hours": None, "routes": {}},
 }
 RANGES = {"time_limit_min": (1, 240), "max_turns_per_day": (0, 1000)}
 HOME = "~/Desktop/agents"
@@ -107,6 +108,7 @@ class Agents:
             "id": r["id"], "slug": r["slug"], "name": r["name"], "role": r["role"], "agent": r["agent"],
             "model": r["model"], "effort": r["effort"], "folder": r["folder"], "runner": r["runner"],
             "tools": jload(r["tools"]), "skills": jload(r["skills"], []), "time_limit_min": r["time_limit_min"],
+            "pings": pingrules.stored_agent_pings(r["pings"]),
             "max_turns_per_day": r["max_turns_per_day"], "enabled": bool(r["enabled"]), "session_id": r["session_id"],
             "status": status, "status_line": line,
             "pingset": {"linked": bool(key), "key_last4": key[-4:], "agent_user_id": r["pingset_user_id"],
@@ -202,6 +204,8 @@ class Agents:
                     raise Invalid(f"{k} must be from {lo} to {hi}.")
             elif k == "enabled":
                 v = bool(v)
+            elif k == "pings":
+                v = pingrules.agent_pings(v)
             else:
                 continue
             out[k] = v
@@ -215,12 +219,21 @@ class Agents:
         return slug
 
     @staticmethod
+    def _agent_value(row: dict[str, Any], k: str) -> Any:
+        if k == "pings":
+            return pingrules.stored_agent_pings(row[k])
+        if k in ("tools", "skills"):
+            return jload(row[k])
+        return bool(row[k]) if k == "enabled" else row[k]
+
+    @staticmethod
     def _agent_columns(fields: dict[str, Any]) -> dict[str, Any]:
         cols = dict(fields)
         if "tools" in cols:
             cols["tools"] = None if cols["tools"] is None else jdump(cols["tools"])
-        if "skills" in cols:
-            cols["skills"] = jdump(cols["skills"])
+        for k in ("skills", "pings"):
+            if k in cols:
+                cols[k] = jdump(cols[k])
         if "enabled" in cols:
             cols["enabled"] = int(bool(cols["enabled"]))
         return cols
@@ -274,8 +287,7 @@ class Agents:
         if data.get("slug") is not None and data["slug"] != row["slug"]:
             raise Invalid("The slug can't change after the agent is made.")
         fields = self._agent_clean(data, creating=False)
-        old = {k: (jload(row[k]) if k in ("tools", "skills") else bool(row[k]) if k == "enabled" else row[k])
-               for k in fields}
+        old = {k: self._agent_value(row, k) for k in fields}
         changed = {k: v for k, v in fields.items() if old[k] != v}
         cols = self._agent_columns(changed)
         if "skills" in changed:

@@ -2,7 +2,7 @@
 
 **Your agents, on the clock.** PingBuddy runs your coding agents (Claude Code, Codex, agy, OpenCode, Gemini) on a
 schedule. You write a task once: what to do, which agent, which folder, which MCP tools, and when. PingBuddy starts
-the agent on your computer at that time, keeps the transcript and the result, and can mail you through Smart Mail.
+the agent on your computer at that time, keeps the transcript and the result, and can ping you in Pingset and Ping Mail.
 
 It has two parts:
 
@@ -79,6 +79,19 @@ inside the runner's `roots`), keeps one conversation going across turns, and rem
   agent. Each turn gets them in `SKILLS.md`.
 - After every turn the runner commits the folder (`git init` the first time), so each change to memory or
   instructions is a commit you can look at or revert.
+
+## Pings
+
+The **Pings** page decides what a finished run sends, and where: one row per event (`reply`, `needs_you`, `result`,
+`failed`) with a chat switch (the agent's Pingset chat), mail off / always / if long (Ping Mail) and a priority.
+
+- Long replies (over 1,500 characters by default) go to the chat cut short with "… the full reply is in Ping Mail."
+  and in full by mail, when a mail goes out. Agent mails share one thread per agent (`agent-<slug>`); answering an
+  agent's question by mail becomes its next turn in the same chat.
+- Quiet hours hold results (replies, questions and failures still go out) and send them together when they end:
+  one chat message per agent and one "Held results" mail. An agent can have its own active hours and routes.
+- A daily digest mail lists the last 24 hours, built from the database. Failed sends are tried again 3 times over
+  10 minutes. `GET /api/v1/pings` and the MCP tool `list_pings` show what went out.
 
 ## Development
 

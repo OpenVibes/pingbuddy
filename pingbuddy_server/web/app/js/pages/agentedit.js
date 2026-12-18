@@ -2,6 +2,7 @@
 import { get, post, patch, del } from "../api.js";
 import { h, button, input, area, field, select, title, toast, go, link } from "../ui.js";
 import { AGENTS } from "../parts.js";
+import { routeTable } from "./pings.js";
 
 const SKILL = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
 const DEFAULTS = {
@@ -18,6 +19,7 @@ const DEFAULTS = {
   max_turns_per_day: 0,
   enabled: true,
   pingset: { linked: false, key_last4: "", error: "" },
+  pings: { hours: null, routes: {} },
 };
 
 const slugOf = (name) =>
@@ -91,6 +93,48 @@ function skillsInput(initial, onChange) {
   };
 }
 
+// Active hours, and the routing table with this agent's overrides on top of the global one. The table opens only
+// when the agent already has overrides; saving keeps just the fields that differ from the global table.
+function pingsPanel(own, global) {
+  const effective = Object.fromEntries(Object.entries(global.routes).map(([k, r]) => [k, { ...r, ...(own.routes[k] || {}) }]));
+  const differs = (k, r) => ["chat", "mail", "priority"].some((f) => r[f] !== global.routes[k][f]);
+  const hoursOn = h("input", { type: "checkbox", checked: !!own.hours });
+  const start = input(own.hours ? own.hours[0] : "09:00", { type: "time", "aria-label": "Active from" });
+  const end = input(own.hours ? own.hours[1] : "18:00", { type: "time", "aria-label": "Active until" });
+  const syncHours = () => (start.disabled = end.disabled = !hoursOn.checked);
+  hoursOn.onchange = syncHours;
+  syncHours();
+  const table = routeTable(effective);
+  const mark = () =>
+    Object.entries(table.read()).forEach(([k, r], i) => table.el.children[i].classList.toggle("differs", differs(k, r)));
+  table.el.addEventListener("change", mark);
+  mark();
+  const changed = Object.keys(own.routes).filter((k) => differs(k, effective[k]));
+  const overrides = h(
+    "details.overrides",
+    { open: changed.length > 0 },
+    h("summary", {}, changed.length ? "Own routing: " + changed.length + " of 4 events differ from the Pings page" : "Same routing as the Pings page"),
+    table.el,
+    h("small.hint", {}, "Highlighted rows differ from the Pings page and apply to this agent's turns and tasks."),
+  );
+  return {
+    el: panel(
+      "Pings",
+      h("div.field", {}, h("label.check", {}, hoursOn, h("span", {}, "Active hours")), h("small.hint", {}, "Outside them its results wait, as in quiet hours.")),
+      h("div.hours", {}, field("From", start), field("Until", end)),
+      overrides,
+    ),
+    read() {
+      const routes = {};
+      for (const [k, r] of Object.entries(table.read())) {
+        const diff = Object.fromEntries(["chat", "mail", "priority"].filter((f) => r[f] !== global.routes[k][f]).map((f) => [f, r[f]]));
+        if (Object.keys(diff).length) routes[k] = diff;
+      }
+      return { hours: hoursOn.checked ? [start.value, end.value] : null, routes };
+    },
+  };
+}
+
 function keyState(p) {
   if (p.error) return h("span.bad", {}, "Not working: " + p.error);
   if (p.linked) return h("span.ok", {}, "Linked · key ends in " + p.key_last4);
@@ -100,7 +144,11 @@ function keyState(p) {
 
 export async function agentEditor(arg, ctx) {
   const isNew = arg === "new";
-  const [a, { runners }] = await Promise.all([isNew ? null : get("/agents/" + encodeURIComponent(arg)), get("/runners")]);
+  const [a, { runners }, settings] = await Promise.all([
+    isNew ? null : get("/agents/" + encodeURIComponent(arg)),
+    get("/runners"),
+    get("/settings"),
+  ]);
   const v = { ...DEFAULTS, ...(a || {}) };
   ctx.setTitle(isNew ? "New agent" : "Edit " + v.name);
 
@@ -138,6 +186,7 @@ export async function agentEditor(arg, ctx) {
   const keyLine = h("p.key-state", {}, keyState(v.pingset));
   const err = h("p.error", { role: "alert" });
   const skills = skillsInput(v.skills, () => {});
+  const pingsBox = pingsPanel(v.pings, settings.pings);
 
   const ints = (el) => (el.value === "" ? NaN : Number(el.value));
   function collect() {
@@ -158,6 +207,8 @@ export async function agentEditor(arg, ctx) {
     // Sending skills makes the next turn rewrite the list in AGENT.md, so only send them when they changed.
     if (isNew || JSON.stringify(skills.get()) !== JSON.stringify(v.skills)) body.skills = skills.get();
     if (key.value.trim()) body.pingset_key = key.value.trim();
+    const pings = pingsBox.read();
+    if (JSON.stringify(pings) !== JSON.stringify(v.pings)) body.pings = pings;
     if (!body.name) throw new Error("Give the agent a name.");
     for (const [k, label] of [["time_limit_min", "Time limit"], ["max_turns_per_day", "Turns per day"]])
       if (!Number.isInteger(body[k])) throw new Error(label + " must be a whole number.");
@@ -215,6 +266,7 @@ export async function agentEditor(arg, ctx) {
           field("Bot key", key, "A psb_ key from Pingset, so you can chat with it there. Saving checks it."),
           h("div.key-row", {}, keyLine, unlink),
         ),
+        pingsBox.el,
       ),
       h(
         "div.col",

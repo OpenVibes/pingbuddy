@@ -61,12 +61,16 @@ PINGBUDDY: ask <one question>   (you need the owner's decision; this ends the ru
 
 The result is everything before that line. A missing line counts as `notify`.
 
+## Pings (contract 1.3)
+
+Every finished run goes through one router (`pings.py`): it picks the event (`reply`, `needs_you`, `result`, `failed`; stopped, cancelled, skipped and undo runs never ping), merges the global route with the agent's overrides, holds `result` pings in quiet hours or outside the agent's active hours, and sends the chat message and the mail. Each ping is a row in `pings` (newest on the Pings page); a failed send keeps what's left in the row and the clock tries again after 1, 4 and 10 minutes, then marks the channel `error`. Held rows are released at the first clock tick after quiet hours, so they survive a restart. The digest is sent at most once per local day, at the first tick at or after `digest.at`. The 1.0 rules below still compose task mails; the router decides whether they go.
+
 ## Telling the owner (the mail link)
 
-Settings → Mail: a Smart Mail server URL and a `send` key (kept encrypted with a Fernet key in `/data/secret.key`; only the last 4 characters are ever shown). When off or not set, results stay in PingBuddy.
+Settings → Mail: a Ping Mail (formerly Smart Mail) server URL and a `send` key (kept encrypted with a Fernet key in `/data/secret.key`; only the last 4 characters are ever shown). When off or not set, results stay in PingBuddy.
 
 - Per task `notify`: `never`; `failure` (failed, timeout, limited without fallback, runner lost: mail `high`); `result` (every finished run: mail with the task's `mail_priority`, failures `high`); `changed` (only runs whose last line is `notify`, plus failures).
-- `needs_you` always mails, `high`, with `needs_reply: true` and the question as the subject, regardless of `notify` (unless `never`).
+- `needs_you` always pings, `high`, with `needs_reply: true` and the question as the subject, regardless of `notify` (since 1.3 also with `never`). Since 1.3, runs that ended `quiet` never ping, also under `result`.
 - Mails use `thread: "pingbuddy-task-<id>"`, `sender: "PingBuddy · <task title>"`, `kind: "agent"`, a link to the run in the web app (`<PINGBUDDY_PUBLIC_URL>/app/#/run/<id>` when set), the summary as the first line and the result (≤ 20,000 chars) as the body.
 - Replies by mail: for each `needs_you` run with a `mail_id`, a background thread long-polls `GET /api/v1/mails/<mail_id>/replies?wait=60` on the mail server (only while the run is still needs_you, for at most 7 days). The first reply text (or chosen choice) becomes `POST /runs/{id}/reply`. Answering in the web app first stops the polling.
 - Mail failures never fail a run; they're logged in activity ("mail not sent: …") and shown in Settings.

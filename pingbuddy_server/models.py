@@ -73,6 +73,7 @@ class SettingsPatch(Body):
     mail: Optional[MailPatch] = None
     pingset: Optional[PingsetPatch] = None
     tasteful: Optional[TastefulPatch] = None
+    pings: Optional[dict[str, Any]] = None  # checked field by field in pingrules.patch
 
 
 class AgentInput(Body):
@@ -90,6 +91,7 @@ class AgentInput(Body):
     max_turns_per_day: Optional[int] = None
     enabled: Optional[bool] = None
     pingset_key: Optional[str] = None
+    pings: Optional[dict[str, Any]] = None  # replaces the agent's whole pings object; checked in pingrules
 
 
 class MessageIn(Body):

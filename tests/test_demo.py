@@ -24,6 +24,10 @@ def test_seed(app):
     assert {r["notify"] for r in runs if r["status"] == "done"} == {"notify", "quiet"}
     assert min(r["created_at"] for r in runs) >= ws.now() - 10 * 86400 - 1
     assert ws.db.val("SELECT COUNT(DISTINCT kind) FROM events") >= 4
+    events = {p["event"]: p for p in ws.pings.list()}
+    assert set(events) == {"reply", "needs_you", "result", "failed", "digest"}
+    ws.pings.release()  # in quiet hours: the held result stays held
+    assert any(p["mail"] == "held" for p in ws.pings.list())
     today = ws.today()
     assert today["needs_you"][0]["question"].startswith("Shall I draft")
     assert today["runners"][0]["name"] == "studio" and today["runners"][0]["online"]

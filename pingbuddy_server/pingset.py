@@ -1,6 +1,6 @@
 """The Pingset link: each linked agent is a Pingset bot. One long-poll thread per agent turns chat messages and
-button presses into turns; one worker thread sends status lines, replies, notes and the profile in order, so a
-slow or missing Pingset never holds up a run."""
+button presses into turns; a worker thread sends the status lines, so a slow or missing Pingset never holds up a
+run. What a finished run says in the chat is decided in pings.py."""
 
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ class PingsetLink:
         key = self.ws.vault.open(row["pingset_key"]) if row else ""
         return (row, url, key) if row and url and key else None
 
-    def _error(self, agent_id: int, text: str) -> None:
+    def error(self, agent_id: int, text: str) -> None:
         if self.ws.db.x("UPDATE agents SET pingset_error=? WHERE id=? AND pingset_error<>?",
                         (text[:300], agent_id, text[:300])).rowcount:
             self.ws.bus.publish({"type": "agent.changed", "id": agent_id})
@@ -94,6 +94,7 @@ class PingsetLink:
     def drain(self) -> None:
         """Wait until everything queued went out (tests)."""
         self.pool.submit(lambda: None).result()
+        self.ws.pings.drain()
 
     # ------------------------------------------------------------------------------------------ long-polls
 
@@ -140,14 +141,14 @@ class PingsetLink:
             try:
                 got = self.call(url, key, "GET", "/updates", params=params, timeout=wait + 15)
             except LinkError as e:
-                self._error(agent_id, str(e))
+                self.error(agent_id, str(e))
                 stop.wait(delay)
                 delay = min(BACKOFF_MAX_S, delay * 2)
                 continue
             if stop.is_set():
                 return
             delay = 1.0
-            self._error(agent_id, "")
+            self.error(agent_id, "")
             for u in got.get("updates") or []:
                 try:
                     self._update(agent_id, u)
@@ -226,14 +227,18 @@ class PingsetLink:
     def send(self, agent_id: int, message: dict[str, Any]) -> None:
         self.pool.submit(self._post, agent_id, "POST", "/messages", message)
 
-    def _post(self, agent_id: int, method: str, path: str, body: dict[str, Any]) -> None:
+    def post(self, agent_id: int, method: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Send to Pingset as this agent's bot; raises LinkError."""
         link = self.target(agent_id)
         if not link:
-            return
+            raise LinkError("This agent isn't linked to Pingset.")
+        return self.call(link[1], link[2], method, path, body)
+
+    def _post(self, agent_id: int, method: str, path: str, body: dict[str, Any]) -> None:
         try:
-            self.call(link[1], link[2], method, path, body)
+            self.post(agent_id, method, path, body)
         except LinkError as e:
-            self._error(agent_id, f"Couldn't send to Pingset: {e}")
+            self.error(agent_id, f"Couldn't send to Pingset: {e}")
 
     def _status(self, agent_id: int, state: str, line: str = "", chat_id: str = "") -> None:
         body: dict[str, Any] = {"state": state, "line": line[:120]}
@@ -257,13 +262,11 @@ class PingsetLink:
         r = self.ws.db.one("SELECT agent_id, chat_id FROM runs WHERE id=?", (run_id,))
         if r and self.target(r["agent_id"]):
             self.lines[run_id] = (time.monotonic(), line)
-            self.pool.submit(self._status, r["agent_id"], "working", line, r["chat_id"])
+            self.pool.submit(self._working, run_id, r["agent_id"], line, r["chat_id"])
 
-    def run_finished(self, run_id: int) -> None:
-        self.lines.pop(run_id, None)
-        r = self.ws.db.one("SELECT agent_id FROM runs WHERE id=?", (run_id,))
-        if r and r["agent_id"] and self.target(r["agent_id"]):
-            self.pool.submit(self._finished, run_id)
+    def _working(self, run_id: int, agent_id: int, line: str, chat_id: str) -> None:
+        if run_id in self.lines:  # a line that waited past the end of its run would undo the idle status
+            self._status(agent_id, "working", line, chat_id)
 
     def reply_text(self, r: dict[str, Any], minutes: int) -> str:
         if r["status"] in ("done", "needs_you"):
@@ -280,37 +283,15 @@ class PingsetLink:
             text = text[:REPLY_CAP] + f"… (the rest is in PingBuddy: {base}/app/#/run/{r['id']})"
         return text
 
-    def _finished(self, run_id: int) -> None:
-        try:
-            r = self.ws.run_row(run_id)
-        except PingError:
-            return
-        link = self.target(r["agent_id"])
-        if not link:
-            return
-        agent = link[0]
-        if r["trigger"] == "undo":
-            self._undone(agent, r)
-            return
-        task = self.ws.db.one("SELECT * FROM tasks WHERE id=?", (r["task_id"],)) if r["task_id"] else None
-        if task:  # a task of the agent: its result goes to the home chat unless quiet or never
-            chat = agent["chat_id"]
-            say = task["notify"] != "never" and r["notify"] != "quiet" and r["status"] not in ("skipped", "cancelled")
-            minutes = task["time_limit_min"]
-        else:
-            chat, say, minutes = r["chat_id"], True, agent["time_limit_min"]
-        text = self.reply_text(r, minutes) if say else ""
-        if chat and text:
-            msg: dict[str, Any] = {"chat_id": chat, "body": text}
-            if r["reply_to"] and not task:
-                msg["reply_to_id"] = r["reply_to"]
-            self._post(agent["id"], "POST", "/messages", msg)
+    def after(self, agent: dict[str, Any], r: dict[str, Any], chat: str, cards: bool) -> None:
+        """After a run's ping: the change cards (when its route has the chat on), the status and the profile."""
         changed = jload(r["changed"], [])
         subject = P.commit_subject(r["number"], r["result"])
+        where = chat or agent["chat_id"]
         for name, word in (("MEMORY.md", "Memory updated"), ("AGENT.md", "Instructions updated")):
-            if name in changed and (chat or agent["chat_id"]):
-                self._post(agent["id"], "POST", "/messages", self.change_message(chat or agent["chat_id"],
-                                                                                  f"{word}: {subject}", r["commit_sha"]))
+            if cards and name in changed and where:
+                self._post(agent["id"], "POST", "/messages", self.change_message(where, f"{word}: {subject}",
+                                                                                  r["commit_sha"]))
         self._status(agent["id"], "needs_you" if r["status"] == "needs_you" else "idle",
                      P.first_line(r["question"], 120) if r["status"] == "needs_you" else "", chat)
         self._post(agent["id"], "PUT", "/profile", {"profile": self.profile(agent["id"])})
@@ -323,7 +304,7 @@ class PingsetLink:
         return {"chat_id": chat_id, "card": {"text": text, "single_use": True,
                                              "buttons": [{"id": UNDO_PREFIX + commit, "label": "Undo", "style": "plain"}]}}
 
-    def _undone(self, agent: dict[str, Any], r: dict[str, Any]) -> None:
+    def undone(self, agent: dict[str, Any], r: dict[str, Any]) -> None:
         """An undo run: the result as a note, a failure as one short line, then the new profile."""
         chat = r["chat_id"] or agent["chat_id"]
         if chat and r["status"] == "done":

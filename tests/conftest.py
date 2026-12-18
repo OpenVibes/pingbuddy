@@ -150,7 +150,7 @@ def live(tmp_path):
 
 
 class FakeMail:
-    """A tiny Smart Mail: health, POST /mails, and long-polled replies the test can add."""
+    """A tiny Ping Mail: health, POST /mails, and long-polled replies the test can add."""
 
     def __init__(self):
         self.port = free_port()

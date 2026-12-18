@@ -1,7 +1,6 @@
-"""The optional Smart Mail link: results and questions out, replies back in.
+"""The optional Ping Mail link: mails out (pings.py decides which), replies back in.
 
-The `send` key is sealed with a Fernet key in `<data>/secret.key`. Mails go out on one worker thread so a slow
-or missing mail server never holds up a run; failures are logged in activity and shown in Settings.
+The `send` key is sealed with a Fernet key in `<data>/secret.key`. A failed send is shown in Settings.
 Each question mailed with `needs_reply` gets a thread that long-polls the mail's replies for up to 7 days.
 """
 
@@ -9,20 +8,23 @@ from __future__ import annotations
 
 import os
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 
-from .db import SYSTEM, Actor, PingError
+from .db import Actor, PingError
 from .prompt import first_line
 
 FAILURES = ("failed", "timeout", "limited")
 POLL_DAYS = 7
 BODY_CAP = 20_000
-MAIL = Actor("Smart Mail", "system")
+MAIL = Actor("Ping Mail", "system")
+
+
+class MailError(Exception):
+    pass
 
 
 class Vault:
@@ -48,7 +50,6 @@ class Vault:
 class MailLink:
     def __init__(self, ws: Any) -> None:
         self.ws = ws
-        self.pool = ThreadPoolExecutor(1, thread_name_prefix="pingbuddy-mail")
         self.pollers: dict[int, threading.Thread] = {}
         self.closing = threading.Event()
         self._lock = threading.Lock()
@@ -87,66 +88,48 @@ class MailLink:
             self.ws.bus.publish({"type": "settings.changed", "id": 0})
 
     def drain(self) -> None:
-        """Wait until every queued mail went out (tests)."""
-        self.pool.submit(lambda: None).result()
+        """Wait until every queued ping went out (tests)."""
+        self.ws.pings.drain()
 
     def close(self) -> None:
         self.closing.set()
-        self.pool.shutdown(wait=False, cancel_futures=True)
 
     # ------------------------------------------------------------------------------------------ sending
 
-    def run_finished(self, run_id: int) -> None:
-        if self.target():
-            self.pool.submit(self._notify, run_id)
-
-    def _notify(self, run_id: int) -> None:
-        try:
-            r = self.ws.run_row(run_id)
-            t = self.ws.db.one("SELECT * FROM tasks WHERE id=?", (r["task_id"],))
-        except PingError:
-            return
-        if not t:  # agent turns answer in their chat, not by mail
-            return
-        mail = self.compose(r, t)
+    def send(self, mail: dict[str, Any]) -> int:
+        """Send one mail; returns its id in Ping Mail, or raises MailError with the reason."""
         target = self.target()
-        if not mail or not target:
-            return
+        if not target:
+            raise MailError("Ping Mail isn't linked.")
         url, key = target
         try:
             resp = httpx.post(url + "/api/v1/mails", json=mail, timeout=20, follow_redirects=False,
                               headers={"Authorization": "Bearer " + key})
             if resp.status_code >= 300:
-                raise RuntimeError(f"the mail server answered {resp.status_code}")
+                raise MailError(f"Ping Mail answered {resp.status_code}.")
             mail_id = int(resp.json()["mail"]["id"])
-        except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError) as e:
-            reason = str(e) if isinstance(e, RuntimeError) else f"can't reach the mail server ({type(e).__name__})"
-            self.ws.log(SYSTEM, "mail.failed", f"run:{run_id}", f"mail not sent: {reason}")
-            self._state(False, f"Last mail not sent: {reason}.")
-            return
-        self.ws.db.x("UPDATE runs SET mail_id=? WHERE id=?", (mail_id, run_id))
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+            self._state(False, f"Last mail not sent: can't reach Ping Mail ({type(e).__name__}).")
+            raise MailError(f"Can't reach Ping Mail ({type(e).__name__}).") from None
+        except MailError as e:
+            self._state(False, f"Last mail not sent: {e}")
+            raise
         self._state(True)
-        if r["status"] == "needs_you":
-            self.watch(run_id)
+        return mail_id
 
-    def compose(self, r: dict[str, Any], t: dict[str, Any]) -> dict[str, Any] | None:
-        """The mail for a finished run under the task's notify rule, or None."""
-        status, rule = r["status"], t["notify"]
-        if rule == "never" or status in ("skipped", "cancelled", "stopped"):
-            return None
-        fell_back = status == "limited" and t["fallback_agent"] and t["fallback_agent"] != r["agent"]
-        failure = status in FAILURES and not fell_back
+    def compose(self, r: dict[str, Any], t: dict[str, Any], priority: str) -> dict[str, Any]:
+        """A task run's mail (the 1.0 composition: a thread per task); pings.py decides whether it goes."""
+        status = r["status"]
+        failure = status in FAILURES
         if status == "needs_you":
-            priority, subject = "high", r["question"]
+            subject = r["question"]
         elif failure:
             word = {"failed": "failed", "timeout": "hit its time limit", "limited": "hit a usage limit"}[status]
             if r["error"] == "runner lost":
                 word = "lost its runner"
-            priority, subject = "high", f"Run {r['number']} {word}"
-        elif status == "done" and (rule == "result" or (rule == "changed" and r["notify"] == "notify")):
-            priority, subject = t["mail_priority"], r["summary"] or f"Run {r['number']} done"
+            subject = f"Run {r['number']} {word}"
         else:
-            return None
+            subject = r["summary"] or f"Run {r['number']} done"
         parts = [r["summary"] or first_line(r["error"]) or subject, r["result"][:BODY_CAP]]
         if failure and r["error"]:
             parts.append("Error: " + r["error"][:2000])
@@ -210,7 +193,7 @@ class MailLink:
                 text = (m.get("body") or m.get("text") or m.get("choice") or "").strip()
                 if text and self._waiting(run_id):
                     try:
-                        self.ws.reply(MAIL, run_id, text)
+                        self.ws.reply(MAIL, run_id, text, turn_trigger="message")
                     except PingError:
                         pass
                     return

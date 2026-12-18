@@ -245,7 +245,8 @@ class Runs:
         self.log(a, "run.retry", f"run:{run['id']}", f"Ran “{task['title']}” again after run {old['number']}")
         return run
 
-    def reply(self, a: Actor, run_id: int, text: str) -> dict[str, Any]:
+    def reply(self, a: Actor, run_id: int, text: str, turn_trigger: str = "reply") -> dict[str, Any]:
+        """Answer a run. A turn's answer is the agent's next turn (`message` when it came by mail, contract 1.3)."""
         text = (text or "").strip()
         if not text or len(text) > 20_000:
             raise Invalid("Write a reply of 1 to 20,000 characters.")
@@ -259,7 +260,7 @@ class Runs:
         if not self.db.x("UPDATE runs SET reply=? WHERE id=? AND reply=''", (text, run_id)).rowcount and r["status"] == "needs_you":
             raise Conflict("This question was already answered.")
         if agent:  # a turn's answer is the next turn in the agent's conversation
-            run = self.agent_turn(agent, "reply", text, chat_id=r["chat_id"], sender=a.who, parent=run_id)
+            run = self.agent_turn(agent, turn_trigger, text, chat_id=r["chat_id"], sender=a.who, parent=run_id)
         else:
             run = self.new_run(task, "reply", agent=r["agent"], model=r["model"], effort=r["effort"],
                                parent=run_id, resume=r["session_id"], reply=text)
@@ -449,8 +450,7 @@ class Runs:
             self.bus.publish({"type": "task.changed", "id": r["task_id"]})
         if r["agent_id"]:
             self.bus.publish({"type": "agent.changed", "id": r["agent_id"]})
-            self.pingset.run_finished(r["id"])
-        self.mail.run_finished(r["id"])
+        self.pings.run_finished(r["id"])
         return True
 
     def follow_up(self, r: dict[str, Any], retry_after_s: int | None) -> None:

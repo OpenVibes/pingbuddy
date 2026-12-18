@@ -27,6 +27,7 @@ from .mcp_tools import create_mcp
 from .routes_agents import router as agents_router
 from .routes_api import router as api_router
 from .routes_auth import router as auth_router
+from .routes_pings import router as pings_router
 from .routes_runner import router as runner_router
 from .workspace import Workspace
 
@@ -112,6 +113,7 @@ def create_app(settings: Settings | None = None, now: Callable[[], float] = time
     app.include_router(auth_router)
     app.include_router(api_router)
     app.include_router(agents_router)
+    app.include_router(pings_router)
     app.include_router(runner_router)
 
     app.state.mcp, mcp_asgi = create_mcp(app)

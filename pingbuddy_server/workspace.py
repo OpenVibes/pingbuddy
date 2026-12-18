@@ -1,5 +1,5 @@
 """The shared workspace and its clock: a thread that wakes every 10 s to make due runs, fail runs whose
-lease lapsed, and once in a while clean up old history and the trash."""
+lease lapsed, retry and release pings, and once in a while clean up old history and the trash."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from .config import Settings
 from .db import DB, TooMany, jload
 from .agents import Agents
 from .mail import MailLink, Vault
+from .pings import Pings
 from .pingset import PingsetLink
 from .runs import Runs
 from .tasks import Tasks
@@ -50,6 +51,7 @@ class Workspace(Tasks, Runs, Agents):
         self.vault = Vault(settings.data)
         self.mail = MailLink(self)
         self.pingset = PingsetLink(self)
+        self.pings = Pings(self)
         self.hits = RateLimit()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -79,12 +81,15 @@ class Workspace(Tasks, Runs, Agents):
         self.clean_trash()
         self.db.x("DELETE FROM runners WHERE last_seen<?", (self.now() - 7 * 86400,))
         self.db.x("DELETE FROM activity WHERE at<?", (self.now() - self.settings.history_days * 86400,))
+        self.db.x("DELETE FROM pings WHERE at<? AND due IS NULL AND chat<>'held' AND mail<>'held'",
+                  (self.now() - self.settings.history_days * 86400,))
         self.mail.watch_all()
         self.pingset.sync()
 
     def step(self) -> None:
         self.watchdog()
         self.tick()
+        self.pings.tick()
         if time.monotonic() - self._last_housekeeping >= HOUSEKEEPING_S:
             self._last_housekeeping = time.monotonic()
             self.housekeeping()
@@ -105,5 +110,6 @@ class Workspace(Tasks, Runs, Agents):
         self._stop.set()
         self.mail.close()
         self.pingset.close()
+        self.pings.close()
         if self._thread:
             self._thread.join(5)

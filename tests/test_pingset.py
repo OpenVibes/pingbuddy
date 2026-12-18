@@ -102,7 +102,6 @@ def test_failure_lines_and_long_results(client, runner, pingset, ws):
     cases = [("failed", {"error": "Traceback\nboom"}, "I couldn't finish: Traceback"),
              ("timeout", {}, "I stopped at my time limit (7 min)."),
              ("limited", {}, "I hit a usage limit; try again later."),
-             ("stopped", {}, "Stopped."),
              ("done", {"result": "x" * 13_000}, None)]
     for i, (status, extra, text) in enumerate(cases):
         pingset.message(f"try {i}")
@@ -113,6 +112,11 @@ def test_failure_lines_and_long_results(client, runner, pingset, ws):
             assert body == text
         else:
             assert len(body) < 12_100 and body.endswith(f"… (the rest is in PingBuddy: /app/#/run/{got['run']['id']})")
+    pingset.message("try stop")
+    wait_for(lambda: client.get(API + "/agents/trader").json()["status"] == "working")
+    before = len(pingset.sent)
+    turn_done(runner, ws, status="stopped")
+    assert len(pingset.sent) == before  # 1.3: stopped runs never ping
 
 
 def test_needs_you_and_cap(client, runner, pingset, ws):

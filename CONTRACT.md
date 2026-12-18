@@ -202,3 +202,44 @@ SSE gains `agent.changed` (id = agent id). MCP (full keys) gains `list_agents()`
   - The server posts the result as a note in the chat (failures as one short line), pushes the profile, and adds to the agent's next turn prompt: "The owner undid your change \"<subject>\" (<short commit>). The files are the truth; don't redo it unless asked."
 - **History:** `profile` (finish and the Pingset push) gains `history:[{commit:s,subject:s,at:ts,files:s[]}]`: the last 20 commits of the agent folder, newest first (the runner reads `git log`). Agent.profile gains `history` too.
 - New Run trigger value: `undo`. SSE and activity unchanged (undo runs log `agent.undo`, not undoable).
+
+## Pings (contract 1.3, additive)
+
+PingBuddy decides where every ping goes. A **ping** is what happens when a run finishes and someone should hear about it. Channels: the agent's **Pingset chat** (needs a linked agent) and **Ping Mail** (needs the mail link; Ping Mail rings the phone for `high` and `urgent`, quietly lists the rest). Missing channels are skipped; results always stay on PingBuddy's own pages.
+
+    Route {chat:b, mail:off|always|if_long, priority:low|normal|high|urgent}
+    Pings {routes:{reply:Route, needs_you:Route, result:Route, failed:Route},
+           quiet:{enabled:b, from:"HH:MM", to:"HH:MM"},
+           digest:{enabled:b, at:"HH:MM"},
+           long_reply_chars:i}
+    Ping {id:i, at:ts, run_id:i, agent_id:i|null, task_id:i|null, event:reply|needs_you|result|failed|held|digest,
+          chat:sent|held|off|error, mail:sent|held|off|error, priority:s, mail_id:i|null, error:s}
+
+Settings gains `pings:Pings`; `PATCH /settings {pings?:{routes?:{<event>?:Partial<Route>}, quiet?:Partial, digest?:Partial, long_reply_chars?:i}}` (owner only; times are local `HH:MM` in the server's time zone; `long_reply_chars` 300..12000). Defaults:
+
+| event | when | chat | mail | priority |
+|---|---|---|---|---|
+| `reply` | an agent turn started by a message, press or setup ends `done` | on | `if_long` | normal |
+| `needs_you` | any run ends `needs_you` | on | `always` | high |
+| `result` | a task run ends `done` and its task's `notify` lets it through (1.0 rules; `quiet` runs never ping) | on | `always` | (the task's `mail_priority`) |
+| `failed` | a run ends `failed`, `timeout` or `limited` and its task's `notify` isn't `never` (agent turns always) | on | `always` | high |
+
+Quiet hours default off, 23:00–08:00; digest default off, 21:00; `long_reply_chars` 1500. `stopped`, `cancelled`, `skipped` and undo runs never ping (undo keeps its 1.2 note). `priority` of a route applies to agent turns and to `needs_you`/`failed`; task runs that are `result` use their task's `mail_priority`.
+
+Agent gains `pings:{hours:[s,s]|null, routes:{<event>?:Partial<Route>}}` (default `{hours:null, routes:{}}`); AgentInput takes `pings?`. Its routes override the global ones field by field for that agent's turns and tasks. `hours` are the agent's active hours (may wrap midnight); outside them its pings are treated as in quiet hours.
+
+**Delivery.** The chat side is the 1.1 behaviour (the reply, the short failure lines, `reply_to_id`, notes and cards), now switched by `route.chat`; a task without an agent has no chat. The mail side:
+- `mail:"always"` mails every time; `"if_long"` only when the result is longer than `long_reply_chars`; `"off"` never. When a mail is sent for a long result (over `long_reply_chars`) and chat is on, the chat gets the result cut at the last paragraph or sentence end before 600 characters plus "\n\n… the full reply is in Ping Mail." instead of the whole text. Without a mail (off, or mail not linked) the chat gets the whole result with the 1.1 cut at 12,000.
+- Agent mails: thread `agent-<slug>`, sender = the agent's name, kind `agent`, subject "<agent name>: <first line of the result, ≤ 80 chars>", body = the whole result plus a link line `<public url>/app/#/run/<id>`. `needs_you` mails have `needs_reply:true` and the question as the subject; task mails keep the 1.0 composition (thread per task).
+- A reply in Ping Mail to an agent's `needs_you` mail (picked up by the 1.0 reply watcher) becomes a turn of that agent: trigger `message`, `input` = the reply text, `chat_id` = the asking run's `chat_id`, resuming as usual. A reply to a task run keeps the 1.0 behaviour (a reply run).
+- **Quiet hours** (and outside an agent's `hours`): `reply`, `needs_you` and `failed` go out as usual. `result` pings are **held**: nothing is posted or mailed; the Ping row gets `event:"result"` with `chat:"held"`/`mail:"held"` where the route would have sent. At the end of quiet hours (the first clock tick at or after `to`, or when the agent's `hours` begin), held pings are released: per agent chat one message "While you were away:\n" + one line per held result "• <task title>: <summary>"; one mail "Held results" (priority low, thread `pingbuddy-held`, sender "PingBuddy") with each held result in full under its task title, if any held ping had mail on. The released rows become `sent` (an extra Ping with `event:"held"` records the release). Held pings survive a restart.
+- **Digest:** when enabled and mail is linked, once a day at `digest.at` (catch up once if the server was down at that minute, never twice a day): one mail, priority low, thread `pingbuddy-digest`, sender "PingBuddy", subject "PingBuddy · <weekday, D Mon>", plain Markdown built from the database (no AI): failures and open `needs_you` first, then per agent (turns, the commit subjects of changes to MEMORY.md/AGENT.md), then per task (runs with status and summary), for the 24 h before. Nothing happened → no mail. Logged as a Ping `event:"digest"`.
+- A failed delivery (Pingset or Ping Mail down) is retried 3 times over 10 minutes, then the Ping gets `error` and status `error` on that channel; the run itself is unaffected.
+
+    GET /pings?limit=50&agent=&task= -> {pings:Ping[]}          newest first (read keys too)
+    GET /pings/digest/preview -> {subject:s, body:s, empty:b}     the digest it would send now
+    POST /pings/digest/send {} -> {ok:b, error:s}                 send it now (owner; mail must be linked)
+
+SSE gains `ping.new` (id = ping id). MCP (read) gains `list_pings(limit?, agent?, task?)`; full keys also `update_pings(routes?, quiet?, digest?, long_reply_chars?)` (same shape as the PATCH) and `send_digest()`. Changes to `pings` (global or per agent) go to the activity log and can be undone.
+
+Web app: a **Pings** page (in the main nav): the routing table (one row per event: chat switch, mail off/always/if long, priority), quiet hours, digest time with Preview and Send now, the long-reply length, and the latest pings with their channels and errors. The agent editor gets a Pings section (active hours, and per-event overrides shown only when they differ from the global table).

@@ -11,9 +11,10 @@ import { runs } from "./pages/runs.js";
 import { settings } from "./pages/settings.js";
 import { agents } from "./pages/agents.js";
 import { agent } from "./pages/agent.js";
+import { pings } from "./pages/pings.js";
 
-const SECTIONS = { today: "Today", agents: "Agents", tasks: "Tasks", runs: "Runs", settings: "Settings" };
-const routes = { today, agents, agent, tasks, trash, task: editor, run, runs, settings };
+const SECTIONS = { today: "Today", agents: "Agents", tasks: "Tasks", runs: "Runs", pings: "Pings", settings: "Settings" };
+const routes = { today, agents, agent, tasks, trash, task: editor, run, runs, pings, settings };
 const owner = { agent: "agents", trash: "tasks", task: "tasks", run: "runs" };
 const bar = document.querySelector("#bar");
 let user = null;

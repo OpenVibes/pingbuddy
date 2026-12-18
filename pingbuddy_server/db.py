@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # The schema as 0.1.0 made it (version 1). Later versions are reached through MIGRATIONS, also for new databases.
 SCHEMA = """
@@ -151,6 +151,19 @@ CREATE INDEX runs_agent ON runs(agent_id, id);
     # was told about an undo.
     3: "ALTER TABLE agents ADD COLUMN history TEXT NOT NULL DEFAULT '[]';\n"
        "ALTER TABLE runs ADD COLUMN told INTEGER NOT NULL DEFAULT 0;",
+    # Contract 1.3: the ping log, and each agent's ping overrides. `payload` keeps what still has to go out (the
+    # chat messages and the mail) while `due` says when to try again; `tries` counts the retries.
+    4: """
+ALTER TABLE agents ADD COLUMN pings TEXT NOT NULL DEFAULT '{"hours":null,"routes":{}}';
+CREATE TABLE pings(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at REAL NOT NULL, run_id INTEGER, agent_id INTEGER, task_id INTEGER,
+  event TEXT NOT NULL, chat TEXT NOT NULL, mail TEXT NOT NULL, priority TEXT NOT NULL,
+  mail_id INTEGER, error TEXT NOT NULL DEFAULT '',
+  payload TEXT, due REAL, tries INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX pings_due ON pings(due);
+""",
 }
 
 

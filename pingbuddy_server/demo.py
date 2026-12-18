@@ -1,5 +1,5 @@
 """`pingbuddy demo`: a throwaway server with made-up tasks, ten days of runs, two agents with a few turns each,
-and a fake runner "studio".
+the pings those runs sent, and a fake runner "studio".
 With PINGBUDDY_DEMO_TICK=1 the fake runner "runs" due tasks with canned transcripts. No agent CLI is started."""
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import signal
 import sys
 import tempfile
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -179,6 +180,35 @@ def _insert_run(ws: Any, task: dict[str, Any], at: float, status: str, *, notify
     return rid
 
 
+def _insert_pings(ws: Any, now: float) -> None:
+    """A Ping log for the latest runs: what went to the chat and to Ping Mail, one held result, one retry."""
+    def add(r: dict[str, Any] | None, event: str, chat: str, mail: str, priority: str, error: str = "",
+            at: float | None = None) -> None:
+        ws.db.x("INSERT INTO pings(at,run_id,agent_id,task_id,event,chat,mail,priority,mail_id,error) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (at or r["finished_at"] + 1, r["id"] if r else None, r["agent_id"] if r else None,
+                 r["task_id"] if r else None, event, chat, mail, priority, 500 + ws.db.val("SELECT COUNT(*) FROM pings")
+                 if mail == "sent" else None, error))
+
+    def last(where: str, *args: Any) -> dict[str, Any] | None:
+        return ws.db.one(f"SELECT * FROM runs WHERE {where} ORDER BY finished_at DESC LIMIT 1", args)
+
+    for turn in ws.db.q("SELECT * FROM runs WHERE task_id IS NULL AND trigger<>'setup' ORDER BY finished_at"):
+        add(turn, "needs_you" if turn["status"] == "needs_you" else "reply", "sent",
+            "sent" if turn["status"] == "needs_you" or len(turn["result"]) > 1500 else "off",
+            "high" if turn["status"] == "needs_you" else "normal")
+    titles = {t: ws.db.val("SELECT id FROM tasks WHERE title=?", (t,)) for t in ("Server health", "Weekly cleanup",
+                                                                               "Post ideas", "Paper watch")}
+    failed = last("task_id=? AND status='failed'", titles["Server health"])
+    add(failed, "failed", "off", "sent", "high")
+    add(last("task_id=? AND status='done' AND notify='notify'", titles["Weekly cleanup"]), "result", "off", "sent", "normal")
+    add(last("task_id=? AND status='needs_you'", titles["Post ideas"]), "needs_you", "off", "error", "high",
+        "Can't reach Ping Mail (ConnectError). Trying again.")
+    paper = last("task_id=? AND status='done'", titles["Paper watch"])
+    add(paper, "result", "off", "held", "normal", at=now - 1800)
+    add(None, "digest", "off", "sent", "low", at=now - 12 * 3600)
+
+
 def seed(app: Any) -> None:
     ws, auth = app.state.ws, app.state.auth
     random.seed(7)
@@ -207,6 +237,14 @@ def seed(app: Any) -> None:
         _insert_run(ws, posts, now - 5 * 86400, "done", notify="notify", result=RESULTS["Post ideas"][0][1])
         _insert_run(ws, posts, now - 2 * 3600, "needs_you", result=RESULTS["Post ideas"][0][1],
                     question="Shall I draft the post about the parser fix today, or wait for the benchmark numbers?")
+        _insert_pings(ws, now)
+        ws.db.x("UPDATE agents SET pings=? WHERE slug='paper-watcher'",
+                (jdump({"hours": ["08:00", "22:00"], "routes": {"reply": {"mail": "always"}}}),))
+        # Quiet hours from an hour ago, so the held result stays held while the demo is looked at.
+        start = datetime.fromtimestamp(now - 3600, ws.tz)
+        cfg = ws.config()
+        cfg["pings"]["quiet"] = {"enabled": True, "from": f"{start:%H}:00", "to": f"{(start.hour + 9) % 24:02d}:00"}
+        ws.save_config(cfg)
     ws.seen(RUNNER, ["claude", "codex", "agy"], 2, 0, "0.1.0", "~/Desktop/pingbuddy-tasks")
 
 

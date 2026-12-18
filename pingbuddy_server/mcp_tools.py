@@ -25,6 +25,7 @@ in which folder and when; each time it fires it makes a run with a transcript an
 - Agents are long-lived helpers with their own folder, memory and conversation; `agent` arguments take an id, slug
   or name. `message_agent` queues a turn; its answer is the run's result (and goes to the agent's Pingset chat).
   `undo_change` reverts one commit from the agent's `profile.history`.
+- Pings say where a finished run is announced (Pingset chat, Ping Mail) and when; `list_pings` shows what went out.
 - Every change is logged in the owner's activity and can be undone there."""
 
 Ref = Union[int, str]
@@ -132,6 +133,19 @@ class UndoChange(In):
     commit: str
 
 
+class ListPings(In):
+    limit: int = 50
+    agent: Optional[Ref] = None
+    task: Optional[Ref] = None
+
+
+class UpdatePings(In):
+    routes: Optional[dict[str, Any]] = None
+    quiet: Optional[dict[str, Any]] = None
+    digest: Optional[dict[str, Any]] = None
+    long_reply_chars: Optional[int] = None
+
+
 READ: dict[str, tuple[type[In], str]] = {
     "overview": (In, "What is running now, the next runs, runs waiting for the owner, recent results and runners."),
     "list_tasks": (ListTasks, "List tasks, optionally filtered by words in the title or prompt."),
@@ -141,6 +155,8 @@ READ: dict[str, tuple[type[In], str]] = {
     "next_runs": (NextRuns, "The next times a schedule would fire, and the schedule in plain words."),
     "list_agents": (In, "List the agents with their status, profile and last turn."),
     "get_agent": (AgentRef, "One agent by id, slug or name."),
+    "list_pings": (ListPings, "The latest pings (what was sent to the chat and to Ping Mail, held or failed), "
+                              "newest first, optionally of one agent or task."),
 }
 WRITE: dict[str, tuple[type[In], str]] = {
     "create_task": (CreateTask, "Make a task. Give `schedule` (an object) or `when` (plain words); neither means manual."),
@@ -158,7 +174,14 @@ WRITE: dict[str, tuple[type[In], str]] = {
     "undo_change": (UndoChange, "Undo one of an agent's changes: the commit (from its profile history) is reverted "
                                 "in its folder. Returns the undo run."),
     "new_session": (AgentRef, "Start a new conversation: the agent's next turn doesn't continue the old one."),
+    "update_pings": (UpdatePings, "Change the ping settings. routes: {reply|needs_you|result|failed: {chat: bool, "
+                                  "mail: off|always|if_long, priority: low|normal|high|urgent}}; quiet: {enabled, "
+                                  "from, to} and digest: {enabled, at} with local HH:MM times; long_reply_chars "
+                                  "300..12000. Only what you pass changes. Returns the full ping settings."),
+    "send_digest": (In, "Mail the digest of the last 24 hours now (Ping Mail must be linked)."),
 }
+
+OWNER = ("update_pings", "send_digest")  # settings, as PATCH /settings: owner only
 
 caller: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar("pingbuddy_caller")
 
@@ -174,6 +197,8 @@ class Tools:
     def call(self, token: dict[str, Any], name: str, arguments: dict[str, Any] | None) -> Any:
         if name in WRITE and token["scope"] != "full":
             raise Forbidden("Use a full API key to change things.")
+        if name in OWNER and token.get("role") != "owner":
+            raise Forbidden("Only the owner can change settings.")
         spec = READ.get(name) or WRITE.get(name)
         if not spec:
             raise Invalid("Unknown tool.")
@@ -267,6 +292,15 @@ class Tools:
     def new_session(self, a: Actor, agent: Ref) -> dict[str, Any]:
         return self.ws.new_session(a, agent)
 
+    def list_pings(self, a: Actor, limit: int = 50, agent: Ref | None = None, task: Ref | None = None) -> dict[str, Any]:
+        return {"pings": self.ws.pings.list(limit, agent, task)}
+
+    def update_pings(self, a: Actor, **kw: Any) -> dict[str, Any]:
+        return self.ws.patch_settings(a, {"pings": kw})["pings"]
+
+    def send_digest(self, a: Actor) -> dict[str, Any]:
+        return self.ws.pings.send_digest()
+
 
 def server(tools: Tools, scope: str) -> FastMCP:
     m = FastMCP(
@@ -303,7 +337,7 @@ def create_mcp(app: Any) -> tuple[dict[str, FastMCP], Any]:
             detail = "Use a full or read pbk_ key." if got else "Send a Bearer pbk_ key."
             await JSONResponse({"detail": detail}, status_code=403 if got else 401)(scope, receive, send)
             return
-        reset = caller.set(got[1])
+        reset = caller.set(got[1] | {"role": got[0]["role"]})
         try:
             await targets[got[1]["scope"]](dict(scope, path="/", raw_path=b"/", root_path=""), receive, send)
         finally:

@@ -41,8 +41,11 @@ def test_notify_rules(client, runner, mailserver):
     assert mail["kind"] == "agent" and "needs_reply" not in mail and mailserver.auth[-1] == "Bearer smk_send_key_1234"
 
     result = new_task(client, title="Every result", notify="result", mail_priority="low")
+    count = len(mailserver.mails)
     finish_run(client, runner, result, result="Nothing new.\nPINGBUDDY: quiet")
-    assert mailserver.mails[-1]["priority"] == "low" and mailserver.mails[-1]["subject"] == "Nothing new."
+    assert len(mailserver.mails) == count  # 1.3: quiet runs never ping
+    finish_run(client, runner, result, result="Something new.\nPINGBUDDY: notify")
+    assert mailserver.mails[-1]["priority"] == "low" and mailserver.mails[-1]["subject"] == "Something new."
     finish_run(client, runner, result, "timeout", error="stopped at the time limit (30 min)")
     assert mailserver.mails[-1]["priority"] == "high" and "time limit" in mailserver.mails[-1]["subject"]
 
@@ -57,9 +60,10 @@ def test_notify_rules(client, runner, mailserver):
     runner.finish(runner.next(), "done", result="ok\nPINGBUDDY: quiet")  # the fallback run
 
     never = new_task(client, title="Silent", notify="never")
-    finish_run(client, runner, never, result="Q\nPINGBUDDY: ask Should I?")
     finish_run(client, runner, never, "failed")
     assert len(mailserver.mails) == count + 1
+    finish_run(client, runner, never, result="Q\nPINGBUDDY: ask Should I?")  # 1.3: any run's question pings
+    assert mailserver.mails[-1]["subject"] == "Should I?" and len(mailserver.mails) == count + 2
 
 
 def test_needs_you_mail_and_reply_by_mail(client, runner, mailserver, ws):
@@ -78,7 +82,7 @@ def test_needs_you_mail_and_reply_by_mail(client, runner, mailserver, ws):
     assert follow["parent_run_id"] == asked["id"] and follow["reply"] == "Yes, the second one"
     assert follow["session_id"] == "s-9"
     act = client.get(API + "/activity").json()["activity"][0]
-    assert act["action"] == "run.reply" and act["who"] == "Smart Mail" and act["via"] == "system"
+    assert act["action"] == "run.reply" and act["who"] == "Ping Mail" and act["via"] == "system"
 
 
 def test_answering_in_the_app_first_stops_polling(client, runner, mailserver, ws):
