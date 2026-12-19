@@ -32,6 +32,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -479,6 +480,14 @@ def toml_value(v):
     return json.dumps(v)
 
 
+def private_dir(cfg):
+    # Under the work folder, not /tmp: sandboxes such as agent-jail give the agent its own /tmp.
+    private = os.path.join(os.path.expanduser(cfg.get("workdir") or WORKDIR), ".pingbuddy")
+    os.makedirs(private, mode=0o700, exist_ok=True)
+    os.chmod(private, 0o700)
+    return private
+
+
 def mcp_setup(cfg, agent, tools, temp_files):
     """Extra CLI arguments that give the agent exactly the task's MCP servers, and a note for `error`."""
     if tools is None:
@@ -494,11 +503,7 @@ def mcp_setup(cfg, agent, tools, temp_files):
             if s.get("url"):
                 s.setdefault("type", "http")
             conf[name] = s
-        # Under the work folder, not /tmp: sandboxes such as agent-jail give the agent its own /tmp.
-        private = os.path.join(os.path.expanduser(cfg.get("workdir") or WORKDIR), ".pingbuddy")
-        os.makedirs(private, mode=0o700, exist_ok=True)
-        os.chmod(private, 0o700)
-        fd, path = tempfile.mkstemp(prefix="mcp-", suffix=".json", dir=private)
+        fd, path = tempfile.mkstemp(prefix="mcp-", suffix=".json", dir=private_dir(cfg))
         with os.fdopen(fd, "w") as f:
             json.dump({"mcpServers": conf}, f)
         os.chmod(path, 0o600)
@@ -821,13 +826,600 @@ def agent_env():
     return {k: v for k, v in os.environ.items() if not k.startswith("PINGBUDDY_")}
 
 
+# ---------------------------------------------------------------------------------------------- tmux: visible and ping runs
+
+
+IDLE_S = 90
+IDLE_CPU = 0.02
+KEEP_MIN = 60
+LOG_S = 15
+POLL_S = 1.0
+HEARTBEAT_S = 30
+SESSIONS_MAX = 50
+PANE_LINES = 80
+QUESTION_LINES = 40
+HISTORY_LINES = 2000
+RUNNER = os.path.abspath(__file__)
+RESUMABLE = ("claude", "codex", "opencode")
+RUN_SESSION = re.compile(r"^pb-\d+$")
+PASTE_MARK = re.compile(r"(?:\x1b|\^\[)\[20[01]~")  # bracketed-paste markers, raw or as a terminal echoes them
+DEAD_PANE = re.compile(r"^Pane is dead \(")  # tmux's own line under a CLI that exited
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]")
+# What a CLI shows when it waits for you rather than being done.
+WAITING = re.compile(r"\((?:y/n|yes/no)\)|\[(?:y/n|yes/no)\]|\bdo you want to\b|\bwould you like to\b|\ballow\b.*\?|"
+                     r"\bapprove\b|\bpress enter to\b|^\s*[❯>›]\s*1[.)]\s", re.I | re.M)
+LIVE_SESSIONS = {}  # tmux sessions of visible runs going now -> their tmux socket ("" = the default server)
+
+
+def tmux(cfg, *args, stdin=None):
+    sock = cfg.get("tmux_socket") or ""
+    return subprocess.run(["tmux"] + (["-L", sock] if sock else []) + list(args), input=stdin,
+                          capture_output=True, text=True, timeout=15)
+
+
+def exact(target):
+    """A target that names exactly this session (tmux would otherwise also take a name it only starts with)."""
+    if target.startswith(("=", "%")):
+        return target
+    return "=" + target if ":" in target else "=" + target + ":"
+
+
+def pane(cfg, target):
+    """{id, pid, dead, status, cwd} of the pane, or None when it doesn't exist."""
+    if tmux(cfg, "capture-pane", "-p", "-t", target).returncode:
+        return None
+    r = tmux(cfg, "display-message", "-p", "-t", target,
+             "#{pane_id}\t#{pane_pid}\t#{pane_dead}\t#{pane_dead_status}\t#{pane_current_path}")
+    parts = (r.stdout.rstrip("\n").split("\t") + [""] * 5)[:5]
+    if r.returncode or not parts[0].startswith("%"):
+        return None
+    return {"id": parts[0], "pid": int(parts[1] or 0), "dead": parts[2] == "1",
+            "status": int(parts[3]) if parts[3].lstrip("-").isdigit() else None, "cwd": parts[4]}
+
+
+def screen(cfg, pane_id, history=False):
+    """The pane's text as lines (ANSI stripped, trailing blanks dropped); None when the pane is gone."""
+    r = tmux(cfg, "capture-pane", "-p", "-J", "-t", pane_id, *(["-S", f"-{HISTORY_LINES}"] if history else []))
+    if r.returncode:
+        return None
+    lines = [ANSI.sub("", x).rstrip() for x in r.stdout.split("\n")]
+    while lines and (not lines[-1] or DEAD_PANE.match(lines[-1])):
+        lines.pop()
+    return lines
+
+
+def new_lines(before, after):
+    """Lines of `after` that `before` didn't have, in order (TUIs redraw, so position means little)."""
+    seen = set(before)
+    return [x for x in after if x.strip() and x not in seen]
+
+
+def last_lines(lines, n):
+    return "\n".join([x for x in lines if x.strip()][-n:])
+
+
+def cpu_seconds(text):
+    days, _, clock = text.rpartition("-")
+    total = 0.0
+    for part in clock.split(":"):
+        total = total * 60 + float(part)
+    return total + (int(days) * 86400 if days else 0)
+
+
+def processes():
+    """{pid: (ppid, cpu seconds, argv words)} from ps (Linux and macOS)."""
+    try:
+        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,time=,args="], capture_output=True, text=True,
+                             timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    table = {}
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        with contextlib.suppress(ValueError, IndexError):
+            table[int(parts[0])] = (int(parts[1]), cpu_seconds(parts[2]), parts[3].split() if len(parts) > 3 else [])
+    return table
+
+
+def tree(table, root):
+    """(pid, depth) of root and everything below it."""
+    kids = {}
+    for pid, (ppid, _, _) in table.items():
+        if pid != ppid:
+            kids.setdefault(ppid, []).append(pid)
+    out, todo, seen = [], [(root, 0)], set()
+    while todo:
+        pid, depth = todo.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        out.append((pid, depth))
+        todo += [(k, depth + 1) for k in kids.get(pid, ())]
+    return out
+
+
+def program_names(words):
+    # A script shows as `sh /path/claude` or `node /path/gemini`: the name can be the first or second word.
+    return [os.path.basename(w) for w in words[:2]]
+
+
+def find_agent(table, root):
+    """(agent, sandboxed) for the deepest agent CLI under the pane's first process, or None. Sandboxed means a
+    bwrap or agent-jail process sits between the pane and the CLI (the jail's own wrapper names the CLI too,
+    which is why the deepest one counts)."""
+    best = None
+    for pid, depth in tree(table, root):
+        hit = next((n for n in program_names(table[pid][2]) if n in AGENTS), None) if pid in table else None
+        if hit and (best is None or depth > best[2]):
+            best = (hit, pid, depth)
+    if not best:
+        return None
+    pid, sandboxed = best[1], False
+    while pid != root and pid in table:
+        pid = table[pid][0]
+        words = table[pid][2] if pid in table else []
+        if "bwrap" in program_names(words) or any(os.path.basename(w) == "agent-jail" for w in words[:3]):
+            sandboxed = True
+            break
+    return best[0], sandboxed
+
+
+def cpu_of(table, root):
+    return sum(table[pid][1] for pid, _ in tree(table, root) if pid in table)
+
+
+def claude_dir():
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
+def codex_dir():
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+
+
+def claude_state(session="", cwd=""):
+    """Claude's own status file (~/.claude/sessions/<pid>.json) for that session id, or the only one in `cwd`.
+    The pid in its name is the one inside the sandbox, so it is matched by session or folder instead."""
+    found = []
+    for path in (claude_dir() / "sessions").glob("*.json"):
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if session and data.get("sessionId") == session:
+            return data
+        if not session and cwd and data.get("cwd") == cwd:
+            found.append(data)
+    return found[0] if len(found) == 1 else None
+
+
+def epoch(value):
+    """Seconds from a number of seconds or milliseconds, or an ISO time."""
+    if isinstance(value, (int, float)):
+        return value / 1000 if value > 1e11 else float(value)
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def jsonl(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                with contextlib.suppress(ValueError):
+                    item = json.loads(line)
+                    if isinstance(item, dict):
+                        yield item
+    except OSError:
+        return
+
+
+def texts(content, kind):
+    if isinstance(content, str):
+        return [content] if kind == "text" else []
+    return [c.get("text") or "" for c in content or [] if isinstance(c, dict) and c.get("type") == kind]
+
+
+def claude_answer(session):
+    """The last text Claude wrote in that session's transcript after your last message."""
+    answer = ""
+    for path in (claude_dir() / "projects").glob(f"*/{session}.jsonl"):
+        for item in jsonl(path):
+            content = (item.get("message") or {}).get("content")
+            if item.get("type") == "user" and texts(content, "text"):
+                answer = ""
+            elif item.get("type") == "assistant":
+                answer = next((t for t in reversed(texts(content, "text")) if t.strip()), answer)
+    return answer.strip()
+
+
+def codex_rollout(started, cwd, session="", running=False):
+    """(session id, file) of that session's rollout, else the newest one in `cwd` that started after `started`
+    (or, for a session that was `running` already, that was written to after it)."""
+    best = (0.0, "", None)
+    for path in (codex_dir() / "sessions").glob("*/*/*/rollout-*.jsonl"):
+        if session and not path.name.endswith(session + ".jsonl"):
+            continue
+        modified = path.stat().st_mtime
+        if not session and modified < started:
+            continue
+        meta = next(jsonl(path), {}).get("payload") or {}
+        at = modified if running else epoch(meta.get("timestamp") or 0)
+        if session or (at >= started - 5 and (not cwd or meta.get("cwd") == cwd) and at > best[0]):
+            best = (at, meta.get("id") or session, path)
+    return best[1], best[2]
+
+
+def codex_answer(path, since=0.0):
+    """Codex's last answer in a rollout file, written after `since`."""
+    answer = ""
+    for item in jsonl(path):
+        if since and epoch(item.get("timestamp") or 0) < since:
+            continue
+        p = item.get("payload") or {}
+        if item.get("type") == "event_msg" and p.get("type") == "task_complete" and p.get("last_agent_message"):
+            answer = p["last_agent_message"]
+        elif item.get("type") == "response_item" and p.get("type") == "message" and p.get("role") == "assistant":
+            answer = "\n".join(texts(p.get("content"), "output_text")).strip() or answer
+    return answer.strip()
+
+
+def visible_command(agent, model, effort, resume, mcp_args, text, session):
+    """argv of the CLI's interactive mode, with `text` as the first message ("" for none)."""
+    first = [text] if text else []
+    if agent == "claude":
+        argv = ["claude"] + (["--resume", resume] if resume else ["--session-id", session])
+        argv += (["--model", model] if model else []) + (["--effort", effort] if effort else [])
+        return argv + mcp_args + first
+    if agent == "codex":
+        argv = ["codex"] + (["resume"] if resume else []) + (["-m", model] if model else [])
+        argv += ["-c", f"model_reasoning_effort={json.dumps(effort)}"] if effort else []
+        return argv + mcp_args + ([resume] if resume else []) + first
+    if agent == "opencode":
+        argv = ["opencode"] + (["--session", resume] if resume else []) + (["-m", model] if model else [])
+        return argv + (["--prompt", text] if text else [])
+    if agent == "agy":  # agy --help lists no positional prompt; -i runs a first prompt and stays interactive
+        argv = ["agy"] + (["--model", model] if model else []) + (["--effort", effort] if effort else [])
+        return argv + (["-i", text] if text else [])
+    return ["gemini"] + (["-m", model] if model else []) + (["-i", text] if text else [])
+
+
+def launch(path):
+    """The pane's first command: start the CLI from the spec the runner wrote. Long prompts can't go through tmux's
+    own arguments (its client messages are small), so they travel in this file."""
+    with open(path) as f:
+        spec = json.load(f)
+    os.unlink(path)
+    for k in [k for k in os.environ if k.startswith("PINGBUDDY_")]:
+        del os.environ[k]
+    os.environ["PATH"] = spec["path"]
+    os.chdir(spec["cwd"])
+    try:
+        os.execvp(spec["argv"][0], spec["argv"])
+    except OSError as e:
+        print(f"couldn't start {spec['argv'][0]}: {e.strerror or e}", flush=True)
+    return 127
+
+
+def open_session(cfg, name, folder, argv):
+    """Start a tmux session running argv in folder; returns its pane. The pane stays after the CLI exits."""
+    fd, path = tempfile.mkstemp(prefix="launch-", suffix=".json", dir=private_dir(cfg))
+    with os.fdopen(fd, "w") as f:
+        json.dump({"argv": argv, "cwd": folder, "path": os.environ.get("PATH", "")}, f)
+    tmux(cfg, "kill-session", "-t", exact(name))
+    args = ["new-session", "-d", "-s", name, "-c", folder, "-x", "200", "-y", "50",
+            sys.executable, RUNNER, "launch", path, ";", "set-option", "-t", exact(name), "remain-on-exit", "on"]
+    if tmux(cfg, "list-sessions").returncode and shutil.which("systemd-run"):
+        # No tmux server yet: this command starts it. Start it in its own systemd scope, or it would live in the
+        # runner's service and a runner restart would kill every tmux session on the machine, yours included.
+        sock = cfg.get("tmux_socket") or ""
+        r = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "--collect", "tmux"]
+                           + (["-L", sock] if sock else []) + args, capture_output=True, text=True, timeout=15)
+        if r.returncode and pane(cfg, exact(name)) is None:  # no user systemd here (a container, a bare ssh)
+            r = tmux(cfg, *args)
+    else:
+        r = tmux(cfg, *args)
+    info = pane(cfg, exact(name)) if r.returncode == 0 else None
+    if info is None:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+        raise Refused(f"couldn't open the tmux session {name}: {r.stderr.strip() or 'it closed at once'}")
+    return info
+
+
+def kill_session(cfg, name):
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        tmux(cfg, "kill-session", "-t", exact(name))
+
+
+def keep_session(cfg, name, session_id):
+    """Leave a finished run's session open for keep_min minutes so you can attach and steer; sweep() ends it."""
+    until = time.time() + float(cfg.get("keep_min", KEEP_MIN)) * MINUTE_S
+    tmux(cfg, "set-option", "-t", exact(name), "@pb_until", str(int(until)))
+    if session_id:
+        tmux(cfg, "set-option", "-t", exact(name), "@pb_session", session_id)
+
+
+def run_sessions(cfg):
+    """(name, until, conversation) of the runner's own tmux sessions (pb-<run id>)."""
+    try:
+        r = tmux(cfg, "list-sessions", "-F", "#{session_name}\t#{@pb_until}\t#{@pb_session}")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    rows = [(line.split("\t") + ["", ""])[:3] for line in r.stdout.splitlines()] if r.returncode == 0 else []
+    return [row for row in rows if RUN_SESSION.match(row[0])]
+
+
+def sweep(cfg):
+    """Kill kept sessions whose time is up, and run sessions left behind by a runner that stopped mid-run."""
+    for name, until, _ in run_sessions(cfg):
+        if name in LIVE_SESSIONS:
+            continue
+        try:
+            expired = not until or float(until) <= time.time()
+        except ValueError:
+            expired = True
+        if expired:
+            kill_session(cfg, name)
+
+
+def close_conversation(cfg, session_id):
+    """A kept session of this conversation is closed before it is reopened: one CLI per conversation."""
+    for name, _, conversation in run_sessions(cfg):
+        if conversation == session_id and name not in LIVE_SESSIONS:
+            kill_session(cfg, name)
+
+
+def agent_sessions(cfg):
+    """The heartbeat's `sessions`: tmux panes with an agent CLI in them, other than the runner's own."""
+    fmt = "\t".join(("#{session_name}", "#{window_index}", "#{pane_index}", "#{pane_pid}", "#{pane_current_path}",
+                     "#{session_created}", "#{session_windows}", "#{window_panes}"))
+    r = tmux(cfg, "list-panes", "-a", "-F", fmt)
+    if r.returncode:
+        return []
+    table, out = processes(), []
+    for line in r.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 8 or RUN_SESSION.match(parts[0]) or not parts[3].isdigit():
+            continue
+        found = find_agent(table, int(parts[3]))
+        if not found:
+            continue
+        whole = parts[6] == "1" and parts[7] == "1"
+        since = datetime.fromtimestamp(int(parts[5]), timezone.utc).isoformat() if parts[5].isdigit() else None
+        out.append({"target": parts[0] if whole else f"{parts[0]}:{parts[1]}.{parts[2]}", "agent": found[0],
+                    "cwd": parts[4], "sandboxed": found[1], "since": since})
+    return out[:SESSIONS_MAX]
+
+
+def heartbeat_loop(api, cfg):
+    name = cfg.get("name") or socket.gethostname()
+    while True:
+        try:
+            sweep(cfg)
+            api.call("POST", "/runner/heartbeat", {"name": name, "sessions": agent_sessions(cfg)})
+        except (OSError, ApiError, ValueError, subprocess.SubprocessError):
+            pass  # an older server has no heartbeat; the runner works without it
+        time.sleep(HEARTBEAT_S)
+
+
+class Watch:
+    """Watches an agent's pane until it is done: the CLI exited, Claude's status file says idle or waiting, or the
+    screen stayed the same for idle_s while the CLI used under 2 % CPU. Sends the new lines as `log` events."""
+
+    def __init__(self, link, cfg, info, limit_s, claude="", claude_cwd=""):
+        self.link, self.cfg, self.info, self.limit_s = link, cfg, info, limit_s
+        self.claude, self.claude_cwd = claude, claude_cwd
+        self.idle_s = float(cfg.get("idle_s", IDLE_S))
+        self.log_s = float(cfg.get("log_s", LOG_S))
+        self.started = time.time()
+        self.first = screen(cfg, info["id"]) or []
+        self.last = self.logged = self.prev = self.first
+        self.status = None
+
+    def log_new(self, lines):
+        fresh = new_lines(self.logged, lines)
+        if fresh:
+            self.link.add("log", "\n".join(fresh))
+        self.logged = lines
+
+    @staticmethod
+    def claude_says(status, worked):
+        """idle (only once it has worked on the message: it is idle before it starts too) or waiting."""
+        if status == "busy":
+            return None
+        if status == "idle":
+            return "idle" if worked else None
+        return "waiting"
+
+    def run(self):
+        """How the watch ended: exited, idle, waiting, stopped, timeout, lost or gone."""
+        start, last_log = time.monotonic(), time.monotonic()
+        changed, quiet_since, cpu_mark = False, None, 0.0
+        worked, first_update, said = False, None, []
+        while True:
+            now = time.monotonic()
+            if self.link.lost.is_set():
+                return "lost"
+            if self.link.stop.is_set():
+                return "stopped"
+            if now - start >= self.limit_s:
+                return "timeout"
+            lines = screen(self.cfg, self.info["id"])
+            info = pane(self.cfg, self.info["id"]) if lines is not None else None
+            if info is None:
+                return "gone"
+            self.last = lines
+            if now - last_log >= self.log_s:
+                self.log_new(lines)
+                last_log = now
+            if info["dead"]:
+                self.status = info["status"]
+                return "exited"
+            state = claude_state(self.claude, self.claude_cwd) if (self.claude or self.claude_cwd) else None
+            if state:
+                # Busy, or a later write of the file than the first one seen (a short busy spell between polls).
+                update = state.get("statusUpdatedAt")
+                first_update = update if first_update is None else first_update
+                worked = worked or state.get("status") == "busy" or update != first_update
+                said = (said + [self.claude_says(state.get("status"), worked)])[-2:]
+                if said[-1] and said == [said[-1]] * 2:  # the same answer twice in a row, not a passing state
+                    return said[-1]
+            # The screen and CPU decide for the other CLIs, and for Claude when its status file doesn't.
+            if state and state.get("status") == "busy":
+                quiet_since = None
+            elif lines != self.prev:
+                changed, quiet_since, self.prev = True, None, lines
+            elif changed:
+                table = processes() if quiet_since is None or now - quiet_since >= self.idle_s else None
+                if quiet_since is None:
+                    quiet_since, cpu_mark = now, cpu_of(table, self.info["pid"])
+                elif table is not None:
+                    used = cpu_of(table, self.info["pid"]) - cpu_mark
+                    if used < IDLE_CPU * (now - quiet_since):
+                        return "waiting" if WAITING.search("\n".join(lines[-QUESTION_LINES:])) else "idle"
+                    quiet_since, cpu_mark = now, cpu_of(table, self.info["pid"])
+            time.sleep(POLL_S)
+
+
+def pane_finish(watch, ended, minutes):
+    """The finish body's status and error for how the watch ended."""
+    if ended == "idle":
+        return {"status": "done"}
+    if ended == "waiting":
+        return {"status": "needs_you", "question": last_lines(watch.last, QUESTION_LINES)}
+    if ended == "stopped":
+        return {"status": "stopped"}
+    if ended == "timeout":
+        return {"status": "timeout", "error": f"stopped at the time limit ({minutes} min)"}
+    if ended == "lost":
+        return {"status": "failed"}
+    if ended == "gone":
+        return {"status": "failed", "error": "the tmux session was closed"}
+    tail = last_lines(watch.last, 20)
+    if watch.status in (0, None):
+        return {"status": "done", "exit_code": watch.status}
+    if LIMIT_WORDS.search(tail):
+        return {"status": "limited", "exit_code": watch.status, "retry_after_s": retry_after(tail),
+                "error": cut(tail, 2000)}
+    return {"status": "failed", "exit_code": watch.status, "error": cut(tail or f"exited with code {watch.status}", 4000)}
+
+
+def visible_work(link, cfg, got, temp_files):
+    """A visible run: the CLI's interactive mode in tmux session pb-<run id>, kept open for a while afterwards."""
+    run, task, prompt = got["run"], got["task"], got["prompt"] or ""
+    agent, resume = run["agent"], got.get("resume") or ""
+    notes = []
+    if resume and agent not in RESUMABLE:
+        notes.append(f"{agent} can't reopen a conversation by id; started a new one")
+        resume = ""
+    try:
+        folder = resolve_folder(cfg, task)
+        write_files(folder, got.get("files"))
+        mcp_args, note = mcp_setup(cfg, agent, task.get("tools"), temp_files)
+    except (Refused, OSError) as e:
+        return {"status": "failed", "error": str(e)}
+    notes.append(note)
+    session = resume or (str(uuid.uuid4()) if agent == "claude" else "")
+    argv = visible_command(agent, run.get("model") or "", run.get("effort") or "", resume, mcp_args, prompt, session)
+    name = f"pb-{run['id']}"
+    if resume:
+        close_conversation(cfg, resume)
+    LIVE_SESSIONS[name] = cfg.get("tmux_socket") or ""
+    try:
+        info = open_session(cfg, name, folder, argv)
+        link.add("info", f"{agent} in tmux session {name} ({folder})")
+        minutes = max(1, int(task.get("time_limit_min") or 30))
+        watch = Watch(link, cfg, info, minutes * MINUTE_S, claude=session if agent == "claude" else "")
+        started = watch.started
+        ended = watch.run()
+        if ended in ("stopped", "timeout", "lost"):
+            kill_session(cfg, name)
+        else:
+            watch.log_new(screen(cfg, info["id"]) or watch.last)
+        body = pane_finish(watch, ended, minutes)
+        result = ""
+        if agent == "claude":
+            result = claude_answer(session)
+        elif agent == "codex":
+            found, path = codex_rollout(started, folder, resume)
+            session = found or session
+            result = codex_answer(path, started) if path else ""
+        body["result"] = result or last_lines(screen(cfg, info["id"], history=True) or watch.last, PANE_LINES)
+        if body["status"] in ("done", "needs_you"):
+            keep_session(cfg, name, session)
+        else:
+            kill_session(cfg, name)
+    except Refused as e:
+        return {"status": "failed", "error": "\n".join(x for x in notes + [str(e)] if x)}
+    finally:
+        LIVE_SESSIONS.pop(name, None)
+    body["session_id"] = session
+    body["diffstat"] = diffstat(folder)
+    if got.get("agent"):
+        body["commit"], body["changed"], git_note = commit_turn(folder, run.get("number") or 0, body["result"])
+        body["profile"] = profile(folder)
+        notes.append(git_note)
+    body["error"] = "\n".join(x for x in notes + [body.get("error") or ""] if x)
+    return {k: v for k, v in body.items() if v is not None}
+
+
+def ping_work(link, cfg, got):
+    """A ping run: paste the prompt into an agent session that already runs (only a sandboxed one) and wait."""
+    run, task, prompt = got["run"], got["task"], got["prompt"] or ""
+    target = (task.get("ping_target") or "").strip()
+    info = pane(cfg, exact(target)) if target else None
+    found = find_agent(processes(), info["pid"]) if info and not info["dead"] else None
+    if not found:
+        return {"status": "failed", "error": f"{target or 'The ping target'} isn't running"}
+    agent, sandboxed = found
+    if not sandboxed:
+        return {"status": "failed", "error": f"{target} isn't sandboxed; PingBuddy only types into sandboxed sessions"}
+    before = screen(cfg, info["id"], history=True) or []
+    claude = claude_state(cwd=info["cwd"]) if agent == "claude" else None
+    minutes = max(1, int(task.get("time_limit_min") or 30))
+    watch = Watch(link, cfg, info, minutes * MINUTE_S, claude=(claude or {}).get("sessionId") or "",
+                  claude_cwd=info["cwd"] if agent == "claude" and not claude else "")
+    buffer = f"pb-{run['id']}"
+    tmux(cfg, "load-buffer", "-b", buffer, "-", stdin=prompt)
+    tmux(cfg, "paste-buffer", "-p", "-d", "-b", buffer, "-t", info["id"])
+    time.sleep(0.5)  # let the CLI take the paste before Enter sends it
+    tmux(cfg, "send-keys", "-t", info["id"], "Enter")
+    link.add("info", f"typed the prompt into {target} ({agent})")
+    ended = watch.run()
+    if ended in ("stopped", "timeout"):
+        tmux(cfg, "send-keys", "-t", info["id"], "Escape")
+    body = pane_finish(watch, ended, minutes)
+    result = ""
+    if claude and claude.get("sessionId"):
+        result = claude_answer(claude["sessionId"])
+    elif agent == "codex":
+        _, path = codex_rollout(watch.started, info["cwd"], running=True)
+        result = codex_answer(path, watch.started) if path else ""
+    after = screen(cfg, info["id"], history=True) or watch.last
+    typed = {x.strip() for x in prompt.split("\n")}  # the CLI shows your message too: not part of the answer
+    answer = [x for x in new_lines(before, after) if PASTE_MARK.sub("", x).strip() not in typed]
+    body["result"] = result or last_lines(answer, PANE_LINES)
+    return {k: v for k, v in body.items() if v is not None}
+
+
+def tmux_work(link, cfg, got, temp_files):
+    if not shutil.which("tmux"):
+        return {"status": "failed", "error": "tmux isn't installed on this runner"}
+    if got["run"].get("mode") == "ping":
+        return ping_work(link, cfg, got)
+    return visible_work(link, cfg, got, temp_files)
+
+
 def work(link, cfg, got, temp_files):
     """Run the agent for one run; returns the body for /finish."""
     run, task, prompt = got["run"], got["task"], got["prompt"] or ""
     if run.get("trigger") == "undo":
         return undo_run(link, cfg, got)
     if run.get("mode", "fresh") != "fresh":
-        return {"status": "failed", "error": "mode not supported by this runner yet"}
+        return tmux_work(link, cfg, got, temp_files)
     try:
         folder = resolve_folder(cfg, task)
         write_files(folder, got.get("files"))
@@ -967,6 +1559,8 @@ def loop(api, cfg):
     active = set()
     backoff = 1
     log(f"PingBuddy runner {VERSION}: {len(installed(cfg))} agents, {slots} slots, server {api.server}")
+    if shutil.which("tmux"):
+        threading.Thread(target=heartbeat_loop, args=(api, cfg), daemon=True).start()
     while True:
         active = {t for t in active if t.is_alive()}
         if len(active) >= slots:
@@ -1076,7 +1670,10 @@ def main(argv=None):
     s.add_argument("--name", default="")
     for cmd in ("run", "once", "status", "install-service"):
         sub.add_parser(cmd)
+    sub.add_parser("launch", help="(used inside tmux) start an agent from a spec file").add_argument("spec")
     a = parser.parse_args(argv)
+    if a.cmd == "launch":
+        return launch(a.spec)
     path = Path(a.config).expanduser()
     if a.cmd == "setup":
         setup(path, a.server, a.key, a.name)
@@ -1105,6 +1702,8 @@ def main(argv=None):
 def shutdown(signum, frame):
     for proc in list(LIVE_GROUPS):
         stop_group(proc, 3)
+    for name, sock in list(LIVE_SESSIONS.items()):
+        kill_session({"tmux_socket": sock}, name)
     raise SystemExit(128 + signum)
 
 

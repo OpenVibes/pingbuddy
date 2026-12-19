@@ -35,6 +35,7 @@ export const TRIGGER = {
   press: "button press",
   setup: "setup",
   mail: "mail",
+  continue: "continued",
 };
 
 export function statusChip(status, quiet = false, answered = false) {
@@ -99,6 +100,7 @@ export function eventNode(e) {
       h("pre", {}, e.text),
     );
   }
+  if (e.kind === "log") return h("pre.ev.ev-log", {}, e.text);
   return h("div.ev.ev-dim", { class: e.kind === "stderr" ? "ev-stderr" : "" }, e.text);
 }
 

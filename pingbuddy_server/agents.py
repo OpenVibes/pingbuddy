@@ -404,7 +404,7 @@ class Agents:
 
     def agent_turn(self, agent: dict[str, Any], trigger: str, text: str, *, chat_id: str = "", sender: str = "",
                    reply_to: str = "", parent: int | None = None, attempt: int = 1,
-                   mail: dict[str, Any] | None = None) -> dict[str, Any] | None:
+                   mail: dict[str, Any] | None = None, mode: str = "fresh", resume: str = "") -> dict[str, Any] | None:
         """Queue a turn, or add the text to this chat's turn that is still queued (mails join mail turns).
         None when today's cap is hit. `mail` is the Ping Mail mail a `mail` turn answers."""
         now = self.now()
@@ -431,10 +431,11 @@ class Agents:
                 self.db.x("UPDATE agents SET turn_count=? WHERE id=?", (number, agent["id"]))
                 rid = self.db.x(
                     "INSERT INTO runs(task_id,agent_id,number,trigger,status,scheduled_for,created_at,agent,model,effort,"
-                    "mode,chat_id,input,sender,reply_to,parent_run_id,attempt,mails) "
-                    "VALUES(NULL,?,?,?,'queued',?,?,?,?,?,'fresh',?,?,?,?,?,?,?)",
-                    (agent["id"], number, trigger, now, now, agent["agent"], agent["model"], agent["effort"], chat_id,
-                     text, sender[:80], reply_to, parent, attempt, jdump([mail] if mail else [])),
+                    "mode,chat_id,input,sender,reply_to,parent_run_id,attempt,mails,resume,session_id) "
+                    "VALUES(NULL,?,?,?,'queued',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (agent["id"], number, trigger, now, now, agent["agent"], agent["model"], agent["effort"], mode,
+                     chat_id, text, sender[:80], reply_to, parent, attempt, jdump([mail] if mail else []), resume,
+                     resume),
                 ).lastrowid
             row = self.db.one("SELECT * FROM runs WHERE id=?", (rid,))
             self.db.x("UPDATE runs SET prompt=? WHERE id=?", (self._prompt(row, None), rid))

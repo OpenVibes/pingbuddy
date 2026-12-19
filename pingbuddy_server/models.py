@@ -33,6 +33,7 @@ class TaskInput(Body):
     notify: Optional[str] = None
     mail_priority: Optional[str] = None
     agent_id: Optional[int] = None
+    ping_target: Optional[str] = None
 
 
 class RunNow(Body):
@@ -102,6 +103,23 @@ class UndoIn(Body):
     commit: str
 
 
+class ContinueIn(Body):
+    text: str = ""
+
+
+class SessionIn(Body):
+    target: str
+    agent: str
+    cwd: str = ""
+    sandboxed: bool = False
+    since: Optional[str] = None
+
+
+class HeartbeatIn(Body):
+    name: str
+    sessions: list[SessionIn] = []
+
+
 class NextIn(Body):
     name: str
     agents: list[str]
@@ -148,3 +166,4 @@ class FinishIn(Body):
     commit: str = ""
     changed: list[str] = []
     profile: Optional[Profile] = None
+    question: str = ""

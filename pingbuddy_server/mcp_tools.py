@@ -99,6 +99,11 @@ class ReplyIn(In):
     text: str
 
 
+class ContinueIn(In):
+    run: int
+    text: str = ""
+
+
 class AgentRef(In):
     agent: Ref
 
@@ -167,6 +172,8 @@ WRITE: dict[str, tuple[type[In], str]] = {
     "resume_task": (TaskRef, "Resume a paused task's schedule."),
     "stop_run": (RunRef, "Stop a queued or running run."),
     "reply": (ReplyIn, "Answer a run that asked a question; makes a follow-up run in the same session."),
+    "continue_run": (ContinueIn, "Reopen a finished run's conversation in a tmux session on its runner (claude, codex "
+                                 "or opencode), with `text` as the first message when given. Returns the new run."),
     "create_agent": (CreateAgent, "Make an agent (`agent` is the CLI: claude, codex, agy, opencode or gemini). "
                                   "Its first turn writes AGENT.md from `role`; `skills` are Tasteful keys (category/slug)."),
     "update_agent": (UpdateAgent, "Change an agent (`agent` names it; `cli` changes its CLI). Only the fields you pass change."),
@@ -268,6 +275,9 @@ class Tools:
 
     def reply(self, a: Actor, run: int, text: str) -> dict[str, Any]:
         return self.ws.reply(a, run, text)
+
+    def continue_run(self, a: Actor, run: int, text: str = "") -> dict[str, Any]:
+        return self.ws.continue_run(a, run, text)
 
     def list_agents(self, a: Actor) -> dict[str, Any]:
         return {"agents": self.ws.agents()}

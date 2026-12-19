@@ -41,7 +41,8 @@ def test_mcp_tools_by_scope(live):
     write = {"create_task", "update_task", "delete_task", "run_now", "pause_task", "resume_task", "stop_run", "reply",
              "create_agent", "update_agent", "message_agent", "new_session",  # agent tools: contract 1.1
              "undo_change",  # contract 1.2
-             "update_pings", "send_digest"}  # contract 1.3
+             "update_pings", "send_digest",  # contract 1.3
+             "continue_run"}  # contract 1.5
     assert tools(live, live.read_key) == read
     assert tools(live, live.key) == read | write
     good, err = call(live, live.read_key, "create_task", title="X", prompt="Y")

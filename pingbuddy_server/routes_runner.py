@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from .deps import need_runner
-from .models import EventsIn, FinishIn, NextIn
+from .models import EventsIn, FinishIn, HeartbeatIn, NextIn
 
 router = APIRouter(prefix="/api/v1/runner")
 LEASE_HEADER = "x-pingbuddy-lease"
@@ -53,3 +53,10 @@ def events(run_id: int, body: EventsIn, request: Request) -> dict[str, Any]:
 def finish(run_id: int, body: FinishIn, request: Request) -> dict[str, Any]:
     need_runner(request)
     return request.app.state.ws.finish(run_id, request.headers.get(LEASE_HEADER), body.model_dump())
+
+
+@router.post("/heartbeat")
+def heartbeat(body: HeartbeatIn, request: Request) -> dict[str, Any]:
+    need_runner(request)
+    request.app.state.ws.heartbeat(body.name, [x.model_dump() for x in body.sessions])
+    return {"ok": True}

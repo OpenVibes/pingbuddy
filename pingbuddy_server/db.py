@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # The schema as 0.1.0 made it (version 1). Later versions are reached through MIGRATIONS, also for new databases.
 SCHEMA = """
@@ -173,6 +173,10 @@ ALTER TABLE agents ADD COLUMN mailbox_ok INTEGER;
 ALTER TABLE agents ADD COLUMN mailbox_error TEXT NOT NULL DEFAULT '';
 ALTER TABLE runs ADD COLUMN mails TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE runs ADD COLUMN mailbox TEXT NOT NULL DEFAULT '';
+""",
+    6: """
+ALTER TABLE tasks ADD COLUMN ping_target TEXT NOT NULL DEFAULT '';
+ALTER TABLE runners ADD COLUMN sessions TEXT NOT NULL DEFAULT '[]';
 """,
 }
 

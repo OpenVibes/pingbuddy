@@ -23,8 +23,8 @@ const NOTIFY = [
 ];
 const MODES = [
   ["fresh", "Fresh", "A new headless session each run."],
-  ["visible", "Visible", "Coming: a terminal window you can watch."],
-  ["ping", "Ping", "Coming: a message into a session you keep open."],
+  ["visible", "Visible", "The CLI opens in a tmux session on the runner, so you can watch and steer it."],
+  ["ping", "Ping", "The prompt is typed into an agent session you keep open in tmux."],
 ];
 const DEFAULTS = {
   title: "",
@@ -36,6 +36,7 @@ const DEFAULTS = {
   folder: "",
   runner: "any",
   mode: "fresh",
+  ping_target: "",
   schedule: { kind: "manual" },
   enabled: true,
   tools: null,
@@ -114,6 +115,28 @@ function eventBox(task, onTask) {
   return box;
 }
 
+// The ping target picker: agent sessions the runners see in tmux. Only sandboxed ones can be picked, since the
+// runner refuses to type into any other. Picking one also sets the task's runner.
+function pingTargets(runners, current, onRunner) {
+  const el = h("select", { "aria-label": "Session to type into" }, h("option", { value: "" }, "Pick a session…"));
+  const found = runners.flatMap((r) => (r.sessions || []).map((s) => ({ ...s, runner: r.name })));
+  for (const s of found) {
+    const where = [s.agent, s.cwd, s.runner].filter(Boolean).join(" · ");
+    const label = `${s.target} — ${where}` + (s.sandboxed ? "" : " (not sandboxed: PingBuddy won't type into it)");
+    el.append(h("option", { value: s.target, disabled: !s.sandboxed, "data-runner": s.runner }, label));
+  }
+  if (current && !found.some((s) => s.target === current)) el.append(h("option", { value: current }, current + " (not running now)"));
+  el.value = current || "";
+  el.addEventListener("change", () => {
+    const r = el.selectedOptions[0]?.dataset.runner;
+    if (r) onRunner(r);
+  });
+  const hint = found.length
+    ? "Agent sessions the runners see in tmux. Start the CLI inside agent-jail to make it pickable."
+    : "No agent session in the runners' tmux yet. Start one inside agent-jail, then reload.";
+  return { el, hint };
+}
+
 export async function editor(arg, ctx) {
   const isNew = !arg || arg === "new";
   const [task, { runners }, owners] = await Promise.all([isNew ? null : get("/tasks/" + arg), get("/runners"), loadAgents()]);
@@ -140,12 +163,16 @@ export async function editor(arg, ctx) {
     MODES.map(([m, label, hint]) =>
       h(
         "label.mode",
-        { class: m !== "fresh" ? "soon" : "" },
-        h("input", { type: "radio", name: "mode", value: m, checked: v.mode === m, disabled: m !== "fresh" && v.mode !== m }),
-        h("span", {}, h("strong", {}, label, m !== "fresh" ? h("span.chip.tiny", {}, "coming") : null), h("small", {}, hint)),
+        {},
+        h("input", { type: "radio", name: "mode", value: m, checked: v.mode === m, onchange: () => showTarget() }),
+        h("span", {}, h("strong", {}, label), h("small", {}, hint)),
       ),
     ),
   );
+  const target = pingTargets(runners, v.ping_target, (name) => (runner.value = name));
+  const targetField = field("Session to type into", target.el, target.hint);
+  const showTarget = () => (targetField.hidden = mode.querySelector("input:checked")?.value !== "ping");
+  showTarget();
 
   const toolsOwn = h("input", { type: "radio", name: "tools", value: "own", checked: v.tools === null });
   const toolsList = h("input", { type: "radio", name: "tools", value: "list", checked: v.tools !== null });
@@ -242,6 +269,7 @@ export async function editor(arg, ctx) {
       folder: folder.value.trim(),
       runner: runner.value.trim() || "any",
       mode: mode.querySelector("input:checked")?.value || "fresh",
+      ping_target: mode.querySelector("input:checked")?.value === "ping" ? target.el.value : v.ping_target,
       schedule: builder.get(),
       enabled: enabled.checked,
       tools: toolsList.checked ? toolNames.value.split(/[\s,]+/).filter(Boolean) : null,
@@ -314,6 +342,7 @@ export async function editor(arg, ctx) {
           ownedBlock(h("div.owned", {}, h("div.two", {}, field("CLI", agent), field("Model", model)), field("Effort", effort))),
           field("Fallback agent", fallback, "Used when the CLI hits a usage limit."),
           h("div.field", {}, h("span.label", {}, "Mode"), mode),
+          targetField,
         ),
         ownedBlock(panel(
           "Where",

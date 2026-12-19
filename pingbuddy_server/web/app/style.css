@@ -458,13 +458,6 @@ main {
   border-color: #6a3818;
   background: #20140c;
 }
-.chip.tiny {
-  height: 17px;
-  font-size: 0.66rem;
-  padding: 0 5px;
-  margin-left: 6px;
-  vertical-align: 1px;
-}
 
 /* rows */
 .rows {
@@ -1063,10 +1056,6 @@ dialog.jump .dialog-head {
 .mode small {
   color: var(--muted);
 }
-.mode.soon {
-  cursor: default;
-  opacity: 0.6;
-}
 .mode:has(input:checked) {
   border-color: #7a4a26;
 }
@@ -1314,6 +1303,18 @@ dialog.jump .dialog-head {
 }
 .ev {
   min-width: 0;
+}
+.ev-log {
+  margin: 0;
+  padding: 6px 14px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.watch .snippet {
+  margin-top: 8px;
 }
 .ev-say {
   padding: 10px 14px;

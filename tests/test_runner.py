@@ -255,8 +255,12 @@ def test_term_ignored_then_killed(fake_bin, cfg, monkeypatch):
     assert body["status"] == "timeout" and time.monotonic() - started < 6
 
 
-def test_refusals(fake_bin, cfg, tmp_path):
-    assert work(cfg, got(mode="visible"))[0] == {"status": "failed", "error": "mode not supported by this runner yet"}
+def test_refusals(fake_bin, cfg, tmp_path, monkeypatch):
+    which = R.shutil.which
+    with monkeypatch.context() as m:
+        m.setattr(R.shutil, "which", lambda name, *a, **kw: None if name == "tmux" else which(name, *a, **kw))
+        for mode in ("visible", "ping"):  # 1.5: these run in tmux (tests/test_tmux.py)
+            assert work(cfg, got(mode=mode))[0] == {"status": "failed", "error": "tmux isn't installed on this runner"}
     assert work(cfg, got(task={"folder": "../../outside"}))[0]["error"] == "folder outside the allowed roots"
     assert work(cfg, got("gemini"))[0]["error"].startswith("couldn't start gemini")
 

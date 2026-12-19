@@ -125,7 +125,7 @@ function chatNodes(runs, a, ctx) {
   const nodes = [];
   let session = null;
   for (const r of [...runs].reverse()) {
-    const chatTurn = ["message", "press", "setup", "mail"].includes(r.trigger);
+    const chatTurn = ["message", "press", "setup", "mail", "continue"].includes(r.trigger);
     if (chatTurn && r.session_id && session && r.session_id !== session) nodes.push(h("div.chat-divider", {}, h("span", {}, "New conversation")));
     if (chatTurn && r.session_id) session = r.session_id;
     nodes.push(turn(r, a, ctx));

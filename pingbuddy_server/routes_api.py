@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from . import schedule as sched
 from .db import Invalid, TooLarge, iso
 from .deps import current, need_full, need_owner
-from .models import ParseIn, Preview, Reply, RunNow, SettingsPatch, TaskInput
+from .models import ContinueIn, ParseIn, Preview, Reply, RunNow, SettingsPatch, TaskInput
 
 router = APIRouter(prefix="/api/v1")
 PAYLOAD_MAX = 64 * 1024
@@ -158,6 +158,12 @@ def stop_run(run_id: int, request: Request) -> dict[str, Any]:
 def reply(run_id: int, body: Reply, request: Request) -> dict[str, Any]:
     c = need_full(request)
     return ws(request).reply(c.actor, run_id, body.text)
+
+
+@router.post("/runs/{run_id}/continue")
+def continue_run(run_id: int, body: ContinueIn, request: Request) -> dict[str, Any]:
+    c = need_full(request)
+    return ws(request).continue_run(c.actor, run_id, body.text)
 
 
 @router.post("/runs/{run_id}/retry")

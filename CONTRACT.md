@@ -276,3 +276,53 @@ Pingset message, a card press and a schedule). Spec of Ping Mail's side: "Agent 
   link is off). Run gains nothing new beyond `trigger:"mail"` (Run `trigger` enum grows by `mail`).
 - Web: the agent page and editor show the address with a copy button and the mailbox status; Runs filter gains
   "Mail". MCP: nothing new (agents already answer by finishing the turn).
+
+## Visible and ping modes, Continue (contract 1.5, additive)
+
+Until now the runner finished `visible` and `ping` runs as failed ("mode not supported by this runner yet"). 1.5 runs
+them. Fresh mode, agent turns and everything else stay as they are.
+
+**Visible.** The runner starts the agent's interactive CLI in a new tmux session `pb-<run id>` (default tmux server
+of the runner's user, so Idlebeat finds it by itself) in the run's folder, with the same PATH as fresh runs (agent-jail
+shims first) and the run header + prompt as the first message:
+- claude: `claude --session-id <new uuid> [--model …] "<prompt>"` (the uuid is the run's `session_id` from the start);
+  codex: `codex [-m …] "<prompt>"`; opencode: `opencode [-m …] --prompt "<prompt>"`; agy: `agy "<prompt>"`; gemini:
+  `gemini -i "<prompt>"`. Tools/MCP settings as for fresh runs where the CLI takes them on the command line.
+- **When it's done:** the agent process exits, or it goes **idle**: after at least one change of the pane since the
+  start, the pane's visible text stays the same and the CLI's processes use < 2 % CPU for `idle_s` (90 s). For Claude
+  the runner may use `~/.claude/sessions/<pid>.json` `status` (`idle` = done, anything else but busy = waiting) instead,
+  like Idlebeat does. A pane that shows a waiting prompt (`status` other / a question the CLI asks) ends the run as
+  `needs_you` with the last screen as the question.
+- **Result:** the agent's last answer from its own transcript when the runner can find it (Claude: the session file of
+  that uuid; Codex: the newest rollout file started after the run began; others: the last 80 lines of the pane,
+  ANSI stripped). Events: one `log` event per 15 s with the new pane lines while it runs.
+- The tmux session **stays open** after a done/needs_you finish for `keep_min` (60) minutes so I can attach and steer,
+  then it's killed. Stop, the time limit and a lost lease kill it at once. A visible run's `session_id` is set, so
+  Reply and Continue work.
+
+**Ping.** Task field `ping_target:s` (TaskInput too; required when `mode` is `ping`): the tmux session name (or
+`session:window.pane`) of an agent session that is already running. The runner checks the target exists and that its
+agent runs **inside agent-jail** (a `bwrap`/agent-jail process above the CLI in the pane's process tree); otherwise
+the run fails with "<target> isn't running" / "<target> isn't sandboxed; PingBuddy only types into sandboxed sessions".
+It pastes the prompt into the pane (`tmux load-buffer` + `paste-buffer -p` + Enter), then waits and finishes as in
+visible mode (result = the answer that followed, from the transcript when it can tell, else the new pane lines). The
+session is never killed by PingBuddy; Stop sends Escape once.
+
+**Runner heartbeat.** `POST /runner/heartbeat` gains `sessions:[{target, agent, cwd, sandboxed:b, since}]`: the tmux
+panes whose foreground process is a known agent CLI (at most 50). `Runner` gains `sessions` (same list) so the
+task editor can offer them as ping targets.
+
+**Continue.** `POST /runs/{id}/continue {text?:s}` → Run (full keys/owner; the run must have a `session_id` and be
+finished): a new run with `mode:"visible"`, `trigger:"continue"`, `parent_run_id` = id, same task/agent/folder/CLI,
+that resumes the conversation in tmux (`claude --resume <id>`, `codex resume <id>`, `opencode --session <id>`;
+CLIs without resume → 400 "This agent can't reopen a conversation") with `text` as the first message when given.
+MCP `continue_run(run, text?)`. Run `trigger` gains `continue`.
+
+**Web.** Task editor: a mode picker (Fresh / Visible / Ping) with a one-line explanation each; Ping shows a target
+picker from the runners' `sessions` (sandboxed ones only, others greyed out with the reason). Run page of a visible or
+ping run: "Watch it live" box with the attach command `ssh -t <runner host> tmux attach -t pb-<id>` and a copy
+button (the host shown is the runner's name; no addresses are stored), plus **Continue** on finished runs that have a
+session. The live log keeps working.
+
+**Tests** run the tmux parts against a fake CLI (a small script that prints, waits, asks, exits) in a real tmux
+server with its own socket (`tmux -L pingbuddy-test`); skip them when tmux isn't installed.

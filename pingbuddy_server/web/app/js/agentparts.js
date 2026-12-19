@@ -43,5 +43,5 @@ export const ownerChip = (r, agents) => (r.task_id && r.agent_id ? agentChip(age
 // Chat turns have no task of their own; show them under the agent's name.
 export function runTitle(r, agents) {
   const a = r.agent_id ? agents?.get(r.agent_id) : null;
-  return (!r.task_title || ["message", "press", "setup", "mail"].includes(r.trigger)) && a ? a.name : r.task_title || a?.name || "Run";
+  return (!r.task_title || ["message", "press", "setup", "mail", "continue"].includes(r.trigger)) && a ? a.name : r.task_title || a?.name || "Run";
 }

@@ -26,7 +26,7 @@ DEFAULTS: dict[str, Any] = {
     "agent": "claude", "model": "", "effort": "", "fallback_agent": "", "folder": "", "runner": "any",
     "mode": "fresh", "schedule": {"kind": "manual"}, "enabled": True, "tools": None, "time_limit_min": 30,
     "overlap": "skip", "missed": "once", "retries": 0, "retry_delay_min": 10, "max_runs_per_day": 0,
-    "notify": "failure", "mail_priority": "normal",
+    "notify": "failure", "mail_priority": "normal", "ping_target": "",
 }
 TRASH_DAYS = 30
 EVENT_PREFIX = "pbe_"
@@ -37,6 +37,8 @@ BASE_SETTINGS = {"paused": False, "max_parallel": 2,
 LINKS = ("mail", "pingset", "tasteful")
 URL = re.compile(r"^https?://[^\s/]+")
 TOOL_NAME = re.compile(r"^[\w.-]{1,64}$")
+PING_TARGET = re.compile(r"^[\w.:@%+-]{1,200}$")
+NO_TARGET = "Pick the tmux session to type into (ping_target)."
 
 
 def token_hash(raw: str) -> str:
@@ -235,6 +237,10 @@ class Tasks:
             elif k == "mode":
                 if v not in MODES:
                     raise Invalid("mode must be fresh, visible or ping.")
+            elif k == "ping_target":
+                v = v.strip()
+                if v and not PING_TARGET.match(v):
+                    raise Invalid("ping_target must be a tmux session name or session:window.pane.")
             elif k == "schedule":
                 v = sched.normalize(v)
             elif k == "tools":
@@ -332,7 +338,7 @@ class Tasks:
             "paused": bool(r["paused"]), "tools": jload(r["tools"]), "time_limit_min": r["time_limit_min"],
             "overlap": r["overlap"], "missed": r["missed"], "retries": r["retries"],
             "retry_delay_min": r["retry_delay_min"], "max_runs_per_day": r["max_runs_per_day"],
-            "notify": r["notify"], "mail_priority": r["mail_priority"],
+            "notify": r["notify"], "mail_priority": r["mail_priority"], "ping_target": r["ping_target"],
             "event_url": f"/api/v1/events/{r['id']}/{token}" if token else None,
             "next_run_at": iso(r["next_run_at"]),
             "last_run": None if not last else {
@@ -356,6 +362,8 @@ class Tasks:
 
     def create_task(self, a: Actor, data: dict[str, Any]) -> dict[str, Any]:
         fields = DEFAULTS | self._clean(data, creating=True)
+        if fields["mode"] == "ping" and not fields["ping_target"]:
+            raise Invalid(NO_TARGET)
         cols = self._columns(fields)
         t = self.now()
         with self.db.tx():
@@ -373,6 +381,9 @@ class Tasks:
         fields = self._clean(data, creating=False)
         old = self._fields(row, list(fields))
         changed = {k: v for k, v in fields.items() if old[k] != v}
+        after = self._fields(row, ["mode", "ping_target"]) | changed
+        if changed and after["mode"] == "ping" and not after["ping_target"]:
+            raise Invalid(NO_TARGET)
         if changed:
             with self.db.tx():
                 self._write(row["id"], self._columns(changed))

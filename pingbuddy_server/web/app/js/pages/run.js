@@ -1,5 +1,5 @@
 import { get, post } from "../api.js";
-import { h, button, link, section, title, toast, go, dialog, area, empty } from "../ui.js";
+import { h, button, link, section, title, toast, go, dialog, area, empty, snippet } from "../ui.js";
 import { statusChip, eventsAfter, eventNode, replyBox, agentLine, ACTIVE, TRIGGER } from "../parts.js";
 import { when, duration, ago } from "../time.js";
 import { markdown } from "../md.js";
@@ -32,6 +32,53 @@ function followUp(run) {
   box.focus();
 }
 
+const RESUMABLE = ["claude", "codex", "opencode"];
+
+// Reopens the conversation in a tmux session on the runner (a new visible run), optionally with a first message.
+function continueDialog(run) {
+  const box = area("", { rows: 3, placeholder: "Optional: what to say first", "aria-label": "First message" });
+  const d = dialog(
+    "Continue in tmux",
+    h("p.muted", {}, `Opens this conversation again in a tmux session on the runner (${run.agent}), so you can attach and keep going.`),
+    box,
+    h(
+      "div.actions.end",
+      {},
+      button("Cancel", () => d.close(), "quiet"),
+      button(
+        "Continue",
+        async () => {
+          const r = await post(`/runs/${run.id}/continue`, { text: box.value });
+          d.close();
+          go("run/" + r.id);
+        },
+        "primary",
+      ),
+    ),
+  );
+  box.focus();
+}
+
+// Visible and ping runs live in tmux on the runner: how to look at them. Only the runner's name is known, so
+// it stands in for the host (an ssh alias with that name makes the command work as is).
+function watchBox(r, target, going) {
+  if (!["visible", "ping"].includes(r.mode)) return null;
+  const session = r.mode === "ping" ? target : `pb-${r.id}`;
+  let note;
+  if (!r.runner) note = "Shown here once a runner takes the run.";
+  else if (r.mode === "ping") note = `Typed into ${target} on ${r.runner}. PingBuddy never closes that session.`;
+  else if (going) note = `The CLI runs in tmux session ${session} on ${r.runner}. Attach to watch it or type into it.`;
+  else if (["done", "needs_you"].includes(r.status)) note = "The session stays open for a while after the run (an hour by default), then closes.";
+  else note = "The session was closed when the run ended.";
+  return h(
+    "section.panel.watch",
+    {},
+    h("h2", {}, "Watch it live"),
+    h("p.muted", {}, note),
+    r.runner && session ? snippet(`ssh -t ${r.runner} tmux attach -t ${session}`) : null,
+  );
+}
+
 export async function run(arg, ctx) {
   const id = Number(arg);
   const [{ run: r, prompt }, { events }, agents] = await Promise.all([get("/runs/" + id), eventsAfter(id, 0), agentMap()]);
@@ -48,6 +95,7 @@ export async function run(arg, ctx) {
     follow = runs.find((x) => x.parent_run_id === id) || null;
   }
 
+  const target = r.mode === "ping" && r.task_id ? (await get("/tasks/" + r.task_id).catch(() => ({})))?.ping_target || "" : "";
   const clock = h("span");
   if (going && r.started_at) clock.textContent = duration((Date.now() - new Date(r.started_at)) / 1000);
 
@@ -109,6 +157,7 @@ export async function run(arg, ctx) {
       : null,
     agent ? link("Open chat", "agent/" + encodeURIComponent(agent.slug), "btn") : null,
     !r.agent_id && ["done", "failed"].includes(r.status) && r.session_id && !follow ? button("Reply", () => followUp(r)) : null,
+    !going && r.session_id && RESUMABLE.includes(r.agent) ? button("Continue", () => continueDialog(r)) : null,
   ];
 
   const ask =
@@ -131,6 +180,7 @@ export async function run(arg, ctx) {
     title(h("span", {}, name, h("span.muted", {}, " #" + r.number)), statusChip(r.status, r.notify === "quiet", !!r.reply), ...actions),
     r.parent_run_id ? h("p.muted", {}, "Follow-up of ", link("an earlier run", "run/" + r.parent_run_id, "inline-link"), ".") : null,
     facts,
+    watchBox(r, target, going),
     r.error ? h("p.error.panel.error-panel", {}, r.error) : null,
     ask,
     !ask && follow ? h("p.muted", {}, "Answered in ", link("run #" + follow.number, "run/" + follow.id, "inline-link"), " · " + ago(follow.created_at)) : null,

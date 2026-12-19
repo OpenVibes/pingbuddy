@@ -66,6 +66,25 @@ The config is `~/.config/pingbuddy/runner.json` (mode 600):
   `{prompt}` the prompt goes to stdin. Example: `{"claude": ["claude", "-p", "--output-format", "stream-json",
   "--verbose", "--model={model}", "--resume={resume}", "{mcp}"]}`.
 
+## Modes: fresh, visible, ping
+
+A task's mode decides how the runner starts the agent (needs `tmux` on the runner for visible and ping):
+
+- **Fresh** (the default): a new headless session each run.
+- **Visible**: the CLI's own interactive screen in a tmux session `pb-<run id>` on the runner, with the prompt as
+  the first message. The run page shows `ssh -t <runner> tmux attach -t pb-<id>` to watch or type along. The run
+  ends when the CLI exits or goes quiet (the screen stays the same and the CLI uses almost no CPU for 90 s; for
+  Claude its own status file says so); a question on the screen ends it as "needs you" with the screen as the
+  question. The session stays open an hour afterwards, so you can attach and steer.
+- **Ping**: types the prompt into an agent session you already keep open in tmux (`ping_target`, picked in the
+  task editor from the sessions the runner sees). PingBuddy only types into sessions whose CLI runs inside
+  agent-jail (bwrap), and never closes them; Stop sends Escape.
+- **Continue** on a finished run with a conversation (Claude, Codex, OpenCode) reopens it in a new visible run.
+  Also `POST /api/v1/runs/<id>/continue {"text": "…"}` and the MCP tool `continue_run`.
+
+Optional `runner.json` keys: `tmux_socket` (a tmux `-L` socket name; empty = your default tmux server),
+`idle_s` (90), `keep_min` (60), `log_s` (15).
+
 ## Agents
 
 An agent is a helper you chat with. It lives in its own folder (`~/Desktop/agents/<slug>` by default; it must be

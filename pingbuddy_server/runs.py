@@ -13,10 +13,12 @@ from .tasks import AGENTS, TRASH_DAYS, token_hash
 
 ACTIVE = ("queued", "taken", "running")
 LIVE = ("taken", "running")
-FINISH = ("done", "failed", "timeout", "stopped", "limited")
+FINISH = ("done", "failed", "timeout", "stopped", "limited", "needs_you")
+SESSIONS_MAX = 50
+RESUMABLE = ("claude", "codex", "opencode")  # CLIs whose interactive mode reopens a conversation by id
 STATUSES = ("queued", "taken", "running", "done", "failed", "stopped", "timeout", "limited", "needs_you",
             "cancelled", "skipped")
-KINDS = ("say", "tool", "tool_result", "info", "stderr")
+KINDS = ("say", "tool", "tool_result", "info", "stderr", "log")
 LEASE_S = 120
 EVENT_CAP = 8 * 1024
 EVENTS_PER_CALL = 200
@@ -109,7 +111,7 @@ class Runs:
             "SELECT runner, COUNT(*) n FROM runs WHERE status IN ('taken','running') GROUP BY runner")}
         return [{"name": r["name"], "agents": jload(r["agents"], []), "slots": r["slots"],
                  "busy": busy.get(r["name"], 0), "version": r["version"], "last_seen": iso(r["last_seen"]),
-                 "online": now - r["last_seen"] < 90} for r in rows]
+                 "online": now - r["last_seen"] < 90, "sessions": jload(r["sessions"], [])} for r in rows]
 
     def today(self) -> dict[str, Any]:
         def q(where: str, order: str, n: int) -> list[dict[str, Any]]:
@@ -137,6 +139,8 @@ class Runs:
         return posixpath.join(workdir or DEFAULT_WORKDIR, f or f"task-{task['id']}")
 
     def _prompt(self, run: dict[str, Any], task: dict[str, Any] | None, workdir: str = "") -> str:
+        if run["trigger"] == "continue":  # the conversation already has its context; only your message goes in
+            return run["input"]
         agent = self.db.one("SELECT * FROM agents WHERE id=?", (run["agent_id"],)) if run["agent_id"] else None
         if task is None:
             return self.turn_prompt(run, agent, workdir)
@@ -170,13 +174,16 @@ class Runs:
     def new_run(self, task: dict[str, Any], trigger: str, *, scheduled_for: float | None = None,
                 status: str = "queued", error: str = "", agent: str | None = None, model: str | None = None,
                 effort: str | None = None, attempt: int = 1, parent: int | None = None, resume: str = "",
-                reply: str = "", payload: Any = None, prompt_extra: str = "") -> dict[str, Any]:
+                reply: str = "", payload: Any = None, prompt_extra: str = "", mode: str | None = None,
+                text: str = "") -> dict[str, Any]:
+        """`mode` set by the caller (Continue) wins over the task's; `text` is the run's input."""
         now = self.now()
         owner = self.db.one("SELECT * FROM agents WHERE id=?", (task["agent_id"],)) if task["agent_id"] else None
-        if owner:  # an agent's task: its CLI, model and effort, always a fresh conversation
-            agent, model, effort, resume, mode = owner["agent"], owner["model"], owner["effort"], "", "fresh"
+        if owner:  # an agent's task: its CLI, model and effort, a fresh conversation unless continued
+            agent, model, effort = owner["agent"], owner["model"], owner["effort"]
+            resume, mode = (resume, mode) if mode else ("", "fresh")
         else:
-            mode = task["mode"]
+            mode = mode or task["mode"]
         with self.db.tx():
             number = self.db.val("SELECT run_count FROM tasks WHERE id=?", (task["id"],), 0) + 1
             self.db.x("UPDATE tasks SET run_count=? WHERE id=?", (number, task["id"]))
@@ -184,13 +191,13 @@ class Runs:
                 self.db.x("UPDATE agents SET turn_count=turn_count+1 WHERE id=?", (owner["id"],))
             rid = self.db.x(
                 "INSERT INTO runs(task_id,number,trigger,status,scheduled_for,created_at,finished_at,agent,model,"
-                "effort,mode,resume,session_id,parent_run_id,attempt,error,reply,payload,prompt_extra,agent_id) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "effort,mode,resume,session_id,parent_run_id,attempt,error,reply,payload,prompt_extra,agent_id,input) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (task["id"], number, trigger, status, now if scheduled_for is None else scheduled_for, now,
                  None if status == "queued" else now, agent or task["agent"],
                  task["model"] if model is None else model, task["effort"] if effort is None else effort,
                  mode, resume, resume, parent, attempt, error, reply,
-                 None if payload is None else jdump(payload), prompt_extra, owner["id"] if owner else None),
+                 None if payload is None else jdump(payload), prompt_extra, owner["id"] if owner else None, text),
             ).lastrowid
             row = self.db.one("SELECT * FROM runs WHERE id=?", (rid,))
             self.db.x("UPDATE runs SET prompt=? WHERE id=?", (self._prompt(row, task), rid))
@@ -271,6 +278,26 @@ class Runs:
         self.bus.publish({"type": "run.finished", "id": run_id})
         return run
 
+    def continue_run(self, a: Actor, run_id: int, text: str = "") -> dict[str, Any]:
+        """Reopen a finished run's conversation in a visible tmux session (contract 1.5)."""
+        text = (text or "").strip()
+        if len(text) > 20_000:
+            raise Invalid("The message is too long (20,000 characters at most).")
+        r = self.run_row(run_id)
+        if r["status"] in ACTIVE or not r["session_id"]:
+            raise Conflict("Only a finished run with a conversation can be continued.")
+        if r["agent"] not in RESUMABLE:
+            raise Invalid("This agent can't reopen a conversation")
+        if r["task_id"] is not None:
+            task = self.task_row(r["task_id"])
+            run = self.new_run(task, "continue", agent=r["agent"], model=r["model"], effort=r["effort"],
+                               parent=run_id, resume=r["session_id"], mode="visible", text=text)
+        else:
+            run = self.agent_turn(self.agent_row(r["agent_id"]), "continue", text, parent=run_id,
+                                  mode="visible", resume=r["session_id"])
+        self.log(a, "run.continue", f"run:{run['id']}", f"Continued run {r['number']} of “{r['task_title']}”")
+        return run
+
     def _ask_stop(self, r: dict[str, Any]) -> None:
         if r["status"] == "queued":
             self.db.x("UPDATE runs SET status='cancelled', finished_at=? WHERE id=?", (self.now(), r["id"]))
@@ -309,6 +336,18 @@ class Runs:
         if not old or self.now() - old["last_seen"] >= 90:
             self.bus.publish({"type": "runner.changed", "id": 0})
 
+    def heartbeat(self, name: str, sessions: list[dict[str, Any]]) -> None:
+        """The agent sessions in the runner's tmux panes, offered as ping targets (contract 1.5)."""
+        clean = [{"target": x["target"][:200], "agent": x["agent"], "cwd": x["cwd"][:1000],
+                  "sandboxed": bool(x["sandboxed"]), "since": (x.get("since") or "")[:40] or None}
+                 for x in sessions if x["agent"] in AGENTS][:SESSIONS_MAX]
+        old = self.db.one("SELECT sessions FROM runners WHERE name=?", (name.strip()[:80],))
+        if not old:  # its first /runner/next makes the row
+            return
+        self.db.x("UPDATE runners SET sessions=?, last_seen=? WHERE name=?", (jdump(clean), self.now(), name.strip()[:80]))
+        if jload(old["sessions"], []) != clean:
+            self.bus.publish({"type": "runner.changed", "id": 0})
+
     def claim(self, name: str, agents: list[str], workdir: str = "") -> dict[str, Any] | None:
         agents = [x for x in agents if x in AGENTS]
         if not agents:
@@ -338,7 +377,8 @@ class Runs:
             agent = self.db.one("SELECT * FROM agents WHERE id=?", (r["agent_id"],)) if r["agent_id"] else None
             resume = r["resume"]
             undo = r["trigger"] == "undo"
-            if agent and task is None and not undo:  # a chat turn continues the agent's conversation
+            # A chat turn continues the agent's conversation; Continue reopens the run's own.
+            if agent and task is None and not undo and r["trigger"] != "continue":
                 resume = agent["session_id"]
                 self.db.x("UPDATE runs SET resume=?, session_id=? WHERE id=?", (resume, resume, r["id"]))
             if agent and agent["skills_dirty"] and not undo:
@@ -425,7 +465,9 @@ class Runs:
         """Finish a taken or running run; False when it had already finished."""
         now = self.now()
         result, notify, question = (body.get("result") or "").strip(), None, ""
-        if status == "done":
+        if status == "needs_you":  # a visible or ping run whose CLI waits for an answer: its screen is the question
+            question = (body.get("question") or "").strip() or "The agent is waiting for you."
+        elif status == "done":
             result, notify, question = P.parse_result(result)
             if notify is None:
                 status = "needs_you"
