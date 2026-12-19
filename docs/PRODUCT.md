@@ -65,6 +65,18 @@ The result is everything before that line. A missing line counts as `notify`.
 
 Every finished run goes through one router (`pings.py`): it picks the event (`reply`, `needs_you`, `result`, `failed`; stopped, cancelled, skipped and undo runs never ping), merges the global route with the agent's overrides, holds `result` pings in quiet hours or outside the agent's active hours, and sends the chat message and the mail. Each ping is a row in `pings` (newest on the Pings page); a failed send keeps what's left in the row and the clock tries again after 1, 4 and 10 minutes, then marks the channel `error`. Held rows are released at the first clock tick after quiet hours, so they survive a restart. The digest is sent at most once per local day, at the first tick at or after `digest.at`. The 1.0 rules below still compose task mails; the router decides whether they go.
 
+## Agent mailboxes (contract 1.4)
+
+`mailbox.py` runs one thread per enabled agent while the mail link is set:
+
+- Open: `PUT /api/v1/mailboxes/<slug>` with the agent's name and role. The status is shown as `agent.mailbox` `{address, ok, error}`. A 404 means Ping Mail is older than 0.3.0: "Ping Mail 0.3.0 or newer is needed", tried again every 10 minutes. A 409 (another key reads it) or 400/403 is shown and waits until the agent is saved again. Saving the agent (name, role, on/off) opens it again. Changing the mail URL in Settings resets every cursor.
+- Cursor: `agents.mail_cursor`. When it's empty, the inbox is paged with `wait=0` up to the newest mail and the cursor starts there, so old mail never starts a turn. After that: `GET /api/v1/mailboxes/<slug>/inbox?after=<cursor>&wait=25`, and the cursor moves after each mail is queued. Network errors back off up to 60 s.
+- Turn: trigger `mail`, input `Mail from <sender> · <subject>` plus the body and an `Attachment: work/mail/<id>/<name>` line per file. It is joined only with a queued `mail` turn (`runs.mails` lists the mails it answers), resumes the agent's conversation and isn't counted in the turns per day. The prompt says where the mail came from and that the answer is mailed back.
+- Attachments: downloaded by the server to `<data>/mailfiles/<mail id>/` (names made safe: base name only, `[A-Za-z0-9_.-]`, de-duplicated; over 10 MB skipped with a line in the input), kept 7 days, and sent to the runner in `files` as `{"mode": "replace", "data": "<base64>"}`. The runner writes those bytes as-is and leaves `work/mail` out of the agent's commit.
+- Answer: when a mail turn ends with an answer or a question (or fails), one mail goes to Ping Mail with `reply_to` = the newest mail it answers, `mailbox` = the slug, the subject `Re: <subject>` and the priority from the agent's route for that event. Stopped turns send nothing. The Pingset chat gets only the status line. The ping is recorded as usual.
+- Every other agent mail (agent turns and tasks of an agent) carries `mailbox: "<slug>"` once the mailbox is open; those runs store it in `runs.mailbox` and get no reply watcher, because replies arrive through the inbox. Tasks without an agent, and every run while the mailbox isn't open, keep the 1.3 reply watcher.
+- `GET /api/v1/runs?trigger=mail` (and the Runs page filter) lists mail turns.
+
 ## Telling the owner (the mail link)
 
 Settings → Mail: a Ping Mail (formerly Smart Mail) server URL and a `send` key (kept encrypted with a Fernet key in `/data/secret.key`; only the last 4 characters are ever shown). When off or not set, results stay in PingBuddy.

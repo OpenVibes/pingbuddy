@@ -160,7 +160,8 @@ class MailLink:
     def watch_all(self) -> None:
         """Start pollers for questions still waiting (after a restart)."""
         rows = self.ws.db.q(
-            "SELECT id FROM runs WHERE status='needs_you' AND reply='' AND mail_id IS NOT NULL AND finished_at>?",
+            "SELECT id FROM runs WHERE status='needs_you' AND reply='' AND mail_id IS NOT NULL AND mailbox='' "
+            "AND finished_at>?",
             (self.ws.now() - POLL_DAYS * 86400,),
         )
         for r in rows:
@@ -168,7 +169,7 @@ class MailLink:
 
     def _waiting(self, run_id: int) -> dict[str, Any] | None:
         r = self.ws.db.one("SELECT * FROM runs WHERE id=?", (run_id,))
-        if (not r or r["status"] != "needs_you" or r["reply"] or not r["mail_id"]
+        if (not r or r["status"] != "needs_you" or r["reply"] or not r["mail_id"] or r["mailbox"]
                 or self.ws.now() - (r["finished_at"] or 0) > POLL_DAYS * 86400):
             return None
         return r

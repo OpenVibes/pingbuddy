@@ -15,6 +15,7 @@ boundary: put your sandbox shims first on PATH; the runner calls the bare agent 
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import json
 import os
@@ -283,6 +284,13 @@ def write_text(path, text, exclusive=False):
         f.write(text)
 
 
+def write_bytes(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(path, flags, 0o644), "wb") as f:
+        f.write(data)
+
+
 def rewrite_skills(text, skills):
     """Replace the `- <key>` lines under `## Skills` (up to the next heading); add the heading when missing."""
     items = [f"- {k}" for k in skills]
@@ -321,11 +329,15 @@ def read_skills(text):
 
 
 def write_files(folder, files):
-    """Write what the server sent into the run's folder: create (when missing), replace, or skills."""
+    """Write what the server sent into the run's folder: create (when missing), replace, or skills. A file with
+    `data` (base64, a mail attachment) is written as bytes."""
     targets = [(rel, spec, safe_target(folder, rel)) for rel, spec in (files or {}).items()]
     for rel, spec, path in targets:
         mode = spec.get("mode")
-        if mode == "create":
+        if spec.get("data") is not None and mode in ("create", "replace"):
+            if mode == "replace" or not os.path.lexists(path):
+                write_bytes(path, base64.b64decode(spec["data"]))
+        elif mode == "create":
             if not os.path.lexists(path):
                 write_text(path, spec.get("text") or "", exclusive=True)
         elif mode == "replace":
@@ -377,7 +389,7 @@ def commit_turn(folder, number, result):
         risky = risky_config(folder)
         if risky:
             return "", [], "not committed: the folder's git config has " + ", ".join(risky[:5])
-        git(folder, "add", "-A")
+        git(folder, "add", "-A", "--", ".", ":(exclude)work/mail")  # mail attachments are input, not the agent's work
         names = git(folder, "diff", "--cached", "--name-only", "-z").stdout
         changed = [x for x in names.split("\0") if x]
         if changed:

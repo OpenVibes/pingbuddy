@@ -1,4 +1,4 @@
-import { h, button, title, empty, go, stagger, refresh } from "../ui.js";
+import { h, button, title, empty, go, stagger, refresh, copyText } from "../ui.js";
 import { statusChip, agentLine } from "../parts.js";
 import { get } from "../api.js";
 import { statusDot } from "../agentparts.js";
@@ -8,6 +8,13 @@ export function pingsetLine(p) {
   if (p?.error) return h("span.bad", {}, "Pingset: " + p.error);
   if (p?.linked) return h("span.ok", {}, "Pingset linked");
   return h("span.muted", {}, "No Pingset bot");
+}
+
+// The agent's Ping Mail address with Copy, and whether Ping Mail opened the mailbox.
+export function mailboxLine(m) {
+  if (!m?.address) return h("span.muted", {}, "Link Ping Mail in Settings to give it an address.");
+  const state = m.error ? h("span.bad", {}, m.error) : m.ok ? h("span.ok", {}, "Open") : h("span.muted", {}, "Opening…");
+  return h("span.mailbox-line", {}, h("code", {}, m.address), button("Copy", () => copyText(m.address), "quiet small"), state);
 }
 
 function card(a) {

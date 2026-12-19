@@ -243,3 +243,36 @@ Agent gains `pings:{hours:[s,s]|null, routes:{<event>?:Partial<Route>}}` (defaul
 SSE gains `ping.new` (id = ping id). MCP (read) gains `list_pings(limit?, agent?, task?)`; full keys also `update_pings(routes?, quiet?, digest?, long_reply_chars?)` (same shape as the PATCH) and `send_digest()`. Changes to `pings` (global or per agent) go to the activity log and can be undone.
 
 Web app: a **Pings** page (in the main nav): the routing table (one row per event: chat switch, mail off/always/if long, priority), quiet hours, digest time with Preview and Send now, the long-reply length, and the latest pings with their channels and errors. The agent editor gets a Pings section (active hours, and per-event overrides shown only when they differ from the global table).
+
+## Agent mailboxes (contract 1.4, additive; needs Ping Mail 0.3.0)
+
+Each agent gets an address in Ping Mail, `<slug>@agents`, so a mail to it is one more way to start a turn (beside a
+Pingset message, a card press and a schedule). Spec of Ping Mail's side: "Agent mailboxes" in Ping Mail's `CONTRACT.md`.
+
+- **Opening:** whenever the mail link is on and an agent is enabled, PingBuddy `PUT`s mailbox `<slug>` with its own
+  (send) key: `display` = agent name, `description` = role. Renaming the agent updates it. A disabled or deleted agent's
+  mailbox is left alone (its mail just isn't read). 404 from Ping Mail on `/mailboxes` → `mailbox.error`
+  "Ping Mail 0.3.0 or newer is needed", retried every 10 minutes; 409 (another key reads it) → error, no retry until saved again.
+- **Reading:** one long-poll per enabled agent, `GET /api/v1/mailboxes/<slug>/inbox?after=<cursor>&wait=25`, the
+  cursor (last mail id) kept per agent in the database, back-off up to 60 s on errors. On the first start the cursor is
+  set to the newest mail, so old mail never starts turns.
+- **A mail starts a turn** of that agent: `trigger:"mail"`, input = `Mail from <user> · <subject>\n\n<body>`, plus one
+  line per attachment with its path. Attachments are downloaded into `<agent folder>/work/mail/<mail id>/` (names made
+  safe, ≤ the mail's size limit) before the turn is queued. The turn resumes the agent's one conversation like any other
+  turn (memory, status lines in Pingset and Stop work as usual). Several mails that arrive during a turn are joined into
+  the next one, like chat messages.
+- **The answer goes back by mail:** a `mail` turn ends with `POST /api/v1/mails` with `reply_to` = the newest mail it
+  answered, `mailbox` = slug, sender = agent name, kind `agent`, subject "Re: <subject>", body = the result (plus the
+  run link line when a public URL is set), priority by the `reply` route (`needs_you`/`failed` routes for those
+  endings; `needs_you` sets `needs_reply`). Routes don't switch this mail off: you wrote by mail, the answer comes by
+  mail. The Pingset chat gets nothing for a `mail` turn (status lines aside). Counted as Ping event `reply`
+  (or `needs_you`/`failed`) with `chat:"off"`.
+- **One source for replies:** agent mails PingBuddy sends (results, questions, long replies; thread `agent-<slug>`) now
+  also carry `mailbox:<slug>`, so any reply you write in those threads reaches the mailbox and starts a `mail` turn.
+  For agents, the 1.0/1.3 reply watcher on `needs_you` mails is turned off (the mailbox covers it); it stays for tasks
+  without an agent. A reply to an agent's question that asked from a Pingset chat still answers by mail (the thread
+  is where you answered).
+- Agent gains `mailbox:{address:s, ok:b|null, error:s}` (read-only; `address` = `<slug>@agents`, empty when the mail
+  link is off). Run gains nothing new beyond `trigger:"mail"` (Run `trigger` enum grows by `mail`).
+- Web: the agent page and editor show the address with a copy button and the mailbox status; Runs filter gains
+  "Mail". MCP: nothing new (agents already answer by finishing the turn).

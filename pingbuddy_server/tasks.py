@@ -92,6 +92,7 @@ class Tasks:
         if u["op"] == "settings":
             self.bus.publish({"type": "settings.changed", "id": 0})
             self.pingset.sync()
+            self.mailbox.sync()
         elif u["op"].startswith("agent."):
             self._changed_agent(u["agent"])
         else:
@@ -162,6 +163,8 @@ class Tasks:
                 m["enabled"] = bool(mail["enabled"])
             m["ok"], m["error"] = self.mail.health(m["url"]) if m["url"] else (None, "")
             said.append("changed the mail link")
+            if m["url"] != old["mail"]["url"]:  # another Ping Mail: its mail ids start over
+                self.db.x("UPDATE agents SET mail_cursor=NULL, mailbox_ok=NULL, mailbox_error=''")
         if (body.get("pingset") or {}).get("url") is not None:
             new["pingset"]["url"] = self._url(body["pingset"]["url"], "Pingset")
             if new["pingset"] != old["pingset"]:
@@ -187,6 +190,7 @@ class Tasks:
                     self.log(a, "settings.update", "settings", summary[0].upper() + summary[1:], {"op": "settings", "old": old})
             self.bus.publish({"type": "settings.changed", "id": 0})
             self.pingset.sync()
+            self.mailbox.sync()
         return self.settings_out()
 
     def paused_all(self) -> bool:

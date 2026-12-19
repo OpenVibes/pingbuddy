@@ -153,6 +153,7 @@ def test_if_long_without_a_mail_link_sends_the_whole_reply(client, runner, pings
 
 
 def test_needs_you_and_mail_reply_becomes_a_turn_in_that_chat(client, runner, pingset, mailserver, ws):
+    mailserver.old = True  # 1.4: without mailboxes (Ping Mail before 0.3.0) the 1.3 reply watcher still answers
     link_mail(client, mailserver)
     make_agent(client, runner, pingset, ws)
     pingset.message("Add a fund?", chat_id="c-7")

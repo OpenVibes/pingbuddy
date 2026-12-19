@@ -104,6 +104,11 @@ class Pings:
             if linked:
                 self.ws.pingset.undone(agent, r)
             return
+        if r["trigger"] == "mail" and agent:  # written by mail, answered by mail; the chat only sees the status
+            self._mail_answer(r, agent)
+            if linked:
+                self.ws.pingset.after(agent, r, "", cards=False)
+            return
         chat_id = (r["chat_id"] if task is None else agent["chat_id"]) if linked else ""
         event = self.event(r, task)
         chat_on = True
@@ -131,9 +136,11 @@ class Pings:
         if want_mail:
             mail = (self.ws.mail.compose(r, task, row["priority"]) if task
                     else self.agent_mail(r, agent, row["priority"]))
+            if agent and agent["mailbox_ok"]:  # replies in its thread reach the agent's mailbox
+                mail["mailbox"] = agent["slug"]
         mail_id, mail_err = self._send_mail(mail, f"run:{r['id']}") if mail else (None, "")
         if mail_id:
-            self._mailed(r["id"], mail_id)
+            self._mailed(r["id"], mail_id, mail)
         chat = []
         if want_chat:
             minutes_ = task["time_limit_min"] if task else agent["time_limit_min"]
@@ -144,6 +151,25 @@ class Pings:
         left, chat_err = self._send_chat(chat)
         self._settle(row, chat, left, chat_err, mail, mail_id, mail_err)
         return True
+
+    def _mail_answer(self, r: dict[str, Any], agent: dict[str, Any]) -> None:
+        """A `mail` turn's answer: always by mail, in the thread of the newest mail it answered."""
+        event = self.event(r, None)
+        mails = jload(r["mails"], [])
+        if not event or not mails or not self.ws.mail.target():
+            return
+        priority = self.route(event, agent)["priority"]
+        mail = self.agent_mail(r, agent, priority)
+        newest = mails[-1]
+        subject = str(newest.get("subject") or "")
+        mail |= {"subject": subject if subject.lower().startswith("re:") else f"Re: {subject}".strip(),
+                 "reply_to": newest["id"], "mailbox": agent["slug"]}
+        mail.pop("thread")  # reply_to places it in the thread
+        mail_id, err = self._send_mail(mail, f"run:{r['id']}")
+        if mail_id:
+            self._mailed(r["id"], mail_id, mail)
+        row = {"run_id": r["id"], "agent_id": agent["id"], "task_id": None, "event": event, "priority": priority}
+        self._settle(row, [], [], "", mail, mail_id, err)
 
     def chat_text(self, r: dict[str, Any], minutes_: int, cut: bool) -> str:
         if not cut:
@@ -196,12 +222,14 @@ class Pings:
             left.pop(0)
         return left, ""
 
-    def _mailed(self, run_id: int | None, mail_id: int) -> None:
-        """A run's mail went out: keep its id, and watch for the answer when it asked a question."""
+    def _mailed(self, run_id: int | None, mail_id: int, mail: dict[str, Any]) -> None:
+        """A run's mail went out: keep its id, and watch for the answer when it asked a question. A mail sent with
+        the agent's mailbox needs no watcher: replies in its thread come in through the mailbox."""
         if not run_id:
             return
-        self.db.x("UPDATE runs SET mail_id=? WHERE id=?", (mail_id, run_id))
-        if self.db.val("SELECT status FROM runs WHERE id=?", (run_id,)) == "needs_you":
+        box = mail.get("mailbox") or ""
+        self.db.x("UPDATE runs SET mail_id=?, mailbox=? WHERE id=?", (mail_id, box, run_id))
+        if not box and self.db.val("SELECT status FROM runs WHERE id=?", (run_id,)) == "needs_you":
             self.ws.mail.watch(run_id)
 
     def _insert(self, cols: dict[str, Any]) -> int:
@@ -245,8 +273,8 @@ class Pings:
             mail_id, err = self._send_mail(pending["mail"], f"ping:{p['id']}", first=False)
             if mail_id:
                 cols |= {"mail": "sent", "mail_id": mail_id}
+                self._mailed(p["run_id"], mail_id, pending["mail"])
                 pending["mail"] = None
-                self._mailed(p["run_id"], mail_id)
             else:
                 errors.append(err)
         if pending.get("chat"):

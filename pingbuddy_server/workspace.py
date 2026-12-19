@@ -15,6 +15,7 @@ from .config import Settings
 from .db import DB, TooMany, jload
 from .agents import Agents
 from .mail import MailLink, Vault
+from .mailbox import MailboxLink
 from .pings import Pings
 from .pingset import PingsetLink
 from .runs import Runs
@@ -52,6 +53,7 @@ class Workspace(Tasks, Runs, Agents):
         self.mail = MailLink(self)
         self.pingset = PingsetLink(self)
         self.pings = Pings(self)
+        self.mailbox = MailboxLink(self)
         self.hits = RateLimit()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -85,6 +87,8 @@ class Workspace(Tasks, Runs, Agents):
                   (self.now() - self.settings.history_days * 86400,))
         self.mail.watch_all()
         self.pingset.sync()
+        self.mailbox.sync()
+        self.mailbox.clean()
 
     def step(self) -> None:
         self.watchdog()
@@ -111,5 +115,6 @@ class Workspace(Tasks, Runs, Agents):
         self.mail.close()
         self.pingset.close()
         self.pings.close()
+        self.mailbox.close()
         if self._thread:
             self._thread.join(5)

@@ -127,10 +127,11 @@ def parse(body: ParseIn, request: Request) -> dict[str, Any]:
 
 @router.get("/runs")
 def list_runs(request: Request, task_id: Optional[int] = None, status: Optional[str] = None,
-              before: Optional[int] = None, limit: int = 50, agent: Optional[str] = None) -> dict[str, Any]:
+              before: Optional[int] = None, limit: int = 50, agent: Optional[str] = None,
+              trigger: str = "") -> dict[str, Any]:
     current(request)
     agent_id = ws(request).agent_row(agent, deleted=None)["id"] if agent else None
-    runs, more = ws(request).runs(task_id, status, before, limit, agent_id)
+    runs, more = ws(request).runs(task_id, status, before, limit, agent_id, trigger)
     return {"runs": runs, "has_more": more}
 
 

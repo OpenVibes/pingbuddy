@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # The schema as 0.1.0 made it (version 1). Later versions are reached through MIGRATIONS, also for new databases.
 SCHEMA = """
@@ -163,6 +163,16 @@ CREATE TABLE pings(
   payload TEXT, due REAL, tries INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX pings_due ON pings(due);
+""",
+    # Contract 1.4: agent mailboxes. `mail_cursor` is the last inbox mail read (NULL: not started yet); a mail turn
+    # keeps the mails it answers in `mails`, and `mailbox` marks runs whose mail went out with the agent's mailbox
+    # (their replies come through the mailbox, so no reply watcher).
+    5: """
+ALTER TABLE agents ADD COLUMN mail_cursor INTEGER;
+ALTER TABLE agents ADD COLUMN mailbox_ok INTEGER;
+ALTER TABLE agents ADD COLUMN mailbox_error TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN mails TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE runs ADD COLUMN mailbox TEXT NOT NULL DEFAULT '';
 """,
 }
 

@@ -3,6 +3,7 @@ import { get, post, patch, del } from "../api.js";
 import { h, button, input, area, field, select, title, toast, go, link } from "../ui.js";
 import { AGENTS } from "../parts.js";
 import { routeTable } from "./pings.js";
+import { mailboxLine } from "./agents.js";
 
 const SKILL = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
 const DEFAULTS = {
@@ -265,6 +266,10 @@ export async function agentEditor(arg, ctx) {
           "Pingset",
           field("Bot key", key, "A psb_ key from Pingset, so you can chat with it there. Saving checks it."),
           h("div.key-row", {}, keyLine, unlink),
+        ),
+        panel(
+          "Ping Mail",
+          isNew ? h("p.muted", {}, "Once created, it gets its own mail address and answers mail there.") : h("p", {}, mailboxLine(a.mailbox)),
         ),
         pingsBox.el,
       ),

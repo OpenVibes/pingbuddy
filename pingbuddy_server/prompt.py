@@ -44,6 +44,11 @@ def message_block(sender: str, local_time: str, text: str) -> str:
     return f"Message from {sender or 'the owner'} at {local_time}:\n" + fence(text.strip(), "text")
 
 
+def mail_block(address: str, local_time: str, text: str) -> str:
+    return (f"Mail to you ({address}) at {local_time}. Your answer is mailed back in the same thread; attached files "
+            "are in work/mail/ in this folder:\n" + fence(text.strip(), "text"))
+
+
 def setup_block(role: str) -> str:
     return SETUP + "\n\nYour role:\n" + fence(role.strip() or "A helpful assistant for the owner.", "text")
 

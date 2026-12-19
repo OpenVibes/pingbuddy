@@ -34,6 +34,7 @@ export const TRIGGER = {
   message: "message",
   press: "button press",
   setup: "setup",
+  mail: "mail",
 };
 
 export function statusChip(status, quiet = false, answered = false) {

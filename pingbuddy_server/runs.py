@@ -67,7 +67,7 @@ class Runs:
         return self.run_out(self.run_row(run_id))
 
     def runs(self, task_id: int | None = None, status: str | None = None, before: int | None = None,
-             limit: int = 50, agent_id: int | None = None) -> tuple[list[dict[str, Any]], bool]:
+             limit: int = 50, agent_id: int | None = None, trigger: str = "") -> tuple[list[dict[str, Any]], bool]:
         limit = max(1, min(100, limit))
         wanted = [s for s in (status or "").split(",") if s]
         if any(s not in STATUSES for s in wanted):
@@ -80,6 +80,9 @@ class Runs:
         if agent_id is not None:
             sql += " AND r.agent_id=?"
             args.append(agent_id)
+        if trigger:
+            sql += " AND r.trigger=?"
+            args.append(trigger)
         if wanted:
             sql += f" AND r.status IN ({','.join('?' * len(wanted))})"
             args += wanted
@@ -354,6 +357,8 @@ class Runs:
             out["task"] = self.as_task(agent, self.task_out(task, for_runner=True) if task else None, undo)
             out["agent"] = self.agent_out(agent)
             out["files"] = None if undo else self.agent_files(agent, bool(agent["skills_dirty"]))
+            if r["trigger"] == "mail":
+                out["files"] |= self.mailbox.files(r)
             self.pingset.run_started(r["id"])
         else:
             out["task"] = self.task_out(task, for_runner=True)

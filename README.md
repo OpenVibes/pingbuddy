@@ -93,6 +93,23 @@ The **Pings** page decides what a finished run sends, and where: one row per eve
 - A daily digest mail lists the last 24 hours, built from the database. Failed sends are tried again 3 times over
   10 minutes. `GET /api/v1/pings` and the MCP tool `list_pings` show what went out.
 
+## Agent mailboxes
+
+With Ping Mail 0.3.0 or newer linked in Settings, every agent gets its own address, `<slug>@agents`, shown with a
+Copy button on its page. Mail to that address, or a reply in one of its threads, becomes a turn in the agent's
+conversation, and the answer goes back as "Re: …" in the same thread.
+
+- PingBuddy opens the mailbox when the agent is saved and long-polls its inbox. The read position is kept in the
+  database, so a restart neither repeats mail nor misses it. Mail that was already there when the mailbox opened
+  never starts a turn.
+- Mails that come in while a turn runs are joined into one next turn. Mail turns don't count against the agent's
+  turns per day.
+- Attachments (up to 10 MB each) are saved in the agent's folder as `work/mail/<mail id>/<name>` and are left out
+  of its commits.
+- An agent's other mails also go out from its mailbox, so replies to them come back through the mailbox. The
+  per-mail reply watcher is only used for tasks without an agent and with an older Ping Mail.
+- On an older Ping Mail the agent page says "Ping Mail 0.3.0 or newer is needed" and everything else works as before.
+
 ## Development
 
 ```sh

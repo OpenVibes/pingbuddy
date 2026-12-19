@@ -82,6 +82,7 @@ def create_app(settings: Settings | None = None, now: Callable[[], float] = time
         if settings.run_background:
             ws.start()
         ws.pingset.sync()
+        ws.mailbox.sync()
         demo = None
         if settings.demo:
             from .demo import FakeRunner  # noqa: PLC0415

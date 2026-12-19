@@ -3,7 +3,7 @@ import { get, post } from "../api.js";
 import { h, button, link, title, toast, kept, forget, area, empty, confirmDialog, refresh } from "../ui.js";
 import { statusChip, eventsAfter, tailLine, ACTIVE, TRIGGER } from "../parts.js";
 import { statusDot } from "../agentparts.js";
-import { pingsetLine } from "./agents.js";
+import { pingsetLine, mailboxLine } from "./agents.js";
 import { agentEditor } from "./agentedit.js";
 import { when, ago, next, duration } from "../time.js";
 import { markdown } from "../md.js";
@@ -125,7 +125,7 @@ function chatNodes(runs, a, ctx) {
   const nodes = [];
   let session = null;
   for (const r of [...runs].reverse()) {
-    const chatTurn = ["message", "press", "setup"].includes(r.trigger);
+    const chatTurn = ["message", "press", "setup", "mail"].includes(r.trigger);
     if (chatTurn && r.session_id && session && r.session_id !== session) nodes.push(h("div.chat-divider", {}, h("span", {}, "New conversation")));
     if (chatTurn && r.session_id) session = r.session_id;
     nodes.push(turn(r, a, ctx));
@@ -255,6 +255,7 @@ function profile(a, tasks) {
         fact("Last commit", p.commit ? h("code", {}, p.commit.slice(0, 7)) : "None yet"),
         fact("Profile updated", p.updated_at ? ago(p.updated_at) : "Not yet"),
         fact("Pingset", pingsetLine(a.pingset)),
+        fact("Mailbox", mailboxLine(a.mailbox)),
         fact("Turns", String(a.turn_count)),
       ),
     ),

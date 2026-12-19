@@ -11,6 +11,7 @@ from . import pingrules
 from . import prompt as P
 from . import tasteful
 from .db import Actor, Conflict, Invalid, NotFound, iso, jdump, jload
+from .mailbox import mail_list
 from .tasks import AGENTS, TOOL_NAME
 
 DEFAULTS: dict[str, Any] = {
@@ -113,6 +114,7 @@ class Agents:
             "status": status, "status_line": line,
             "pingset": {"linked": bool(key), "key_last4": key[-4:], "agent_user_id": r["pingset_user_id"],
                         "chat_id": r["chat_id"], "error": r["pingset_error"]},
+            "mailbox": self.mailbox.out(r),
             "profile": {"instructions": r["instructions"], "memory": r["memory"],
                         "skills": jload(r["profile_skills"], []), "commit": r["profile_commit"],
                         "updated_at": iso(r["profile_at"]), "history": jload(r["history"], [])},
@@ -257,6 +259,7 @@ class Agents:
     def _changed_agent(self, agent_id: int) -> None:
         self.bus.publish({"type": "agent.changed", "id": agent_id})
         self.pingset.sync()
+        self.mailbox.sync()
 
     def create_agent(self, a: Actor, data: dict[str, Any]) -> dict[str, Any]:
         fields = DEFAULTS | self._agent_clean(data, creating=True)
@@ -400,17 +403,21 @@ class Agents:
         return [P.undone_line(r["result"].removeprefix("Undone: "), r["input"]) for r in rows]
 
     def agent_turn(self, agent: dict[str, Any], trigger: str, text: str, *, chat_id: str = "", sender: str = "",
-                   reply_to: str = "", parent: int | None = None, attempt: int = 1) -> dict[str, Any] | None:
-        """Queue a turn, or add the text to this chat's turn that is still queued. None when today's cap is hit."""
+                   reply_to: str = "", parent: int | None = None, attempt: int = 1,
+                   mail: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Queue a turn, or add the text to this chat's turn that is still queued (mails join mail turns).
+        None when today's cap is hit. `mail` is the Ping Mail mail a `mail` turn answers."""
         now = self.now()
+        folds = ("mail",) if trigger == "mail" else FOLDS
         with self.db.tx():
-            waiting = trigger in FOLDS and self.db.one(
+            waiting = trigger in folds and self.db.one(
                 "SELECT * FROM runs WHERE agent_id=? AND task_id IS NULL AND status='queued' AND chat_id=? "
-                f"AND trigger IN {FOLDS} ORDER BY id DESC LIMIT 1", (agent["id"], chat_id))
+                f"AND trigger IN ({','.join('?' * len(folds))}) ORDER BY id DESC LIMIT 1", (agent["id"], chat_id, *folds))
             if waiting:
                 joined = waiting["input"] + "\n\n" + text if waiting["input"] else text
-                self.db.x("UPDATE runs SET input=?, sender=?, reply_to=? WHERE id=?",
-                          (joined, sender or waiting["sender"], reply_to or waiting["reply_to"], waiting["id"]))
+                self.db.x("UPDATE runs SET input=?, sender=?, reply_to=?, mails=? WHERE id=?",
+                          (joined, sender or waiting["sender"], reply_to or waiting["reply_to"],
+                           mail_list(waiting, mail) if mail else waiting["mails"], waiting["id"]))
                 rid = waiting["id"]
             else:
                 if trigger in CHAT and parent is None and agent["max_turns_per_day"]:
@@ -424,10 +431,10 @@ class Agents:
                 self.db.x("UPDATE agents SET turn_count=? WHERE id=?", (number, agent["id"]))
                 rid = self.db.x(
                     "INSERT INTO runs(task_id,agent_id,number,trigger,status,scheduled_for,created_at,agent,model,effort,"
-                    "mode,chat_id,input,sender,reply_to,parent_run_id,attempt) "
-                    "VALUES(NULL,?,?,?,'queued',?,?,?,?,?,'fresh',?,?,?,?,?,?)",
+                    "mode,chat_id,input,sender,reply_to,parent_run_id,attempt,mails) "
+                    "VALUES(NULL,?,?,?,'queued',?,?,?,?,?,'fresh',?,?,?,?,?,?,?)",
                     (agent["id"], number, trigger, now, now, agent["agent"], agent["model"], agent["effort"], chat_id,
-                     text, sender[:80], reply_to, parent, attempt),
+                     text, sender[:80], reply_to, parent, attempt, jdump([mail] if mail else [])),
                 ).lastrowid
             row = self.db.one("SELECT * FROM runs WHERE id=?", (rid,))
             self.db.x("UPDATE runs SET prompt=? WHERE id=?", (self._prompt(row, None), rid))
@@ -448,6 +455,8 @@ class Agents:
             return f'[PingBuddy] Agent "{agent["name"]}" · undo of {run["input"]}\n'
         if run["trigger"] == "setup":
             body = P.setup_block(agent["role"])
+        elif run["trigger"] == "mail":
+            body = P.mail_block(f"{agent['slug']}@agents", self.local(run["created_at"]), run["input"])
         else:
             body = P.message_block(run["sender"], self.local(run["created_at"]), run["input"])
         return P.build(title=agent["name"], number=run["number"], local_time=self.local(self.now()),
@@ -515,8 +524,10 @@ class Agents:
         if cols:
             self.db.x(f"UPDATE agents SET {', '.join(f'{k}=?' for k in cols)} WHERE id=?", (*cols.values(), agent["id"]))
         if gone:
-            self.agent_turn(dict(agent, max_turns_per_day=0), r["trigger"], r["input"], chat_id=r["chat_id"],
-                            sender=r["sender"], reply_to=r["reply_to"], parent=r["id"], attempt=2)
+            again = self.agent_turn(dict(agent, max_turns_per_day=0), r["trigger"], r["input"], chat_id=r["chat_id"],
+                                    sender=r["sender"], reply_to=r["reply_to"], parent=r["id"], attempt=2)
+            if again:  # a mail turn keeps the mails it answers
+                self.db.x("UPDATE runs SET mails=? WHERE id=?", (r["mails"], again["id"]))
 
     def clean_agent_trash(self, cutoff: float) -> int:
         gone = [r["id"] for r in self.db.q("SELECT id FROM agents WHERE deleted_at IS NOT NULL AND deleted_at<?",

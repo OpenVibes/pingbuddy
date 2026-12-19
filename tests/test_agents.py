@@ -246,7 +246,7 @@ def test_migration_from_a_0_1_0_database(tmp_path):
     c.close()
 
     db = DB(path)
-    assert db.val("SELECT version FROM schema_version") == D.SCHEMA_VERSION == 4  # 4: contract 1.3
+    assert db.val("SELECT version FROM schema_version") == D.SCHEMA_VERSION == 5  # 5: contract 1.4
     run = db.one("SELECT * FROM runs WHERE id=1")
     assert run["result"] == "kept" and run["agent_id"] is None and run["changed"] == "[]" and run["commit_sha"] == ""
     assert db.one("SELECT text FROM events WHERE run_id=1")["text"] == "hello"
