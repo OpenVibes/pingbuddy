@@ -66,7 +66,7 @@ the hook above. With `TICK` a made-up runner plays runs, so Run now really goes 
 3. **Reply** by typing in the notification, with airplane mode on: "It goes out when your server can be reached". Airplane mode off: sent within a minute, once.
 4. **Live.** Run now on "Morning brief", open the run: the lines come in while you watch, and it follows the end until you scroll up. Stop works.
 5. **Stay connected** on, app swiped away, Run now from the web app on "Weekly cleanup": the result comes at once, silently. The service's own notification is in the silent part of the shade.
-6. **Fifteen minutes** without Stay connected: `adb shell cmd jobscheduler run -f com.openvibes.pingbuddy <id>` (id from `adb shell dumpsys jobscheduler | grep pingbuddy`), then the news is there.
+6. **Fifteen minutes** without Stay connected: sign in, press home, let a question come up, wait. It rings within a quarter of an hour with the app closed. Forcing the job with `cmd jobscheduler run` proves nothing: WorkManager puts a run that comes too early back in line. `adb shell dumpsys jobscheduler | grep pingbuddy` right after the first sign-in must show the `SyncWorker` job.
 7. **Ten minutes.** Airplane mode, Run now, wait eleven minutes, airplane mode off: a silent "Run “…” now?" with Run now and No; nothing starts by itself.
 8. **Tile** "Pause all": pauses on the lock screen, asks to unlock before it resumes. The web app shows the banner.
 9. **Widget** "Your agents now": follows a change in the app, scrolls, and a tap on a row opens that run or task.
