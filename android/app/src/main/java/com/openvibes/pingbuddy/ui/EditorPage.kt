@@ -22,7 +22,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,8 +50,8 @@ import com.openvibes.pingbuddy.logic.Times
 @Composable
 fun EditorPage(model: Model, c: Copy, t: Times, id: Int) {
     val task = c.task(id)
-    var ready by rememberSaveable(id) { mutableStateOf(false) }
-    LaunchedEffect(id, task != null) { if (!ready || model.form.id != id) { if (id == 0 || task != null) { if (model.form.id != id || !model.unsaved) model.begin(id); ready = true } } }
+    // What the server has now, unless something here is being changed.
+    LaunchedEffect(id, task) { if ((id == 0 || task != null) && (model.form.id != id || !model.unsaved)) model.begin(id) }
     val f = model.form
     var removing by remember { mutableStateOf(false) }
     Header(if (id == 0) "New task" else task?.title ?: "Task", model::back) {
@@ -79,13 +78,13 @@ fun EditorPage(model: Model, c: Copy, t: Times, id: Int) {
         }
         Line()
         Column(Modifier.background(Skin.panel).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp)) {
-            if (model.unsaved && id != 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                Hint("Unsaved changes, kept on this phone", Modifier.weight(1f))
+            if (model.unsaved) Row(verticalAlignment = Alignment.CenterVertically) {
+                Hint(if (id == 0) "Not saved yet, kept on this phone" else "Unsaved changes, kept on this phone", Modifier.weight(1f))
                 Btn("Discard", model::throwAway, look = Look.Quiet)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val plain = id != 0 && !model.unsaved
-                Btn(if (id == 0) "Save and run" else if (plain) "Run now" else "Save, run", { if (plain) model.runNow(task!!) else model.save(run = true) }, Modifier.weight(1f), enabled = !model.saving)
+                Btn(if (id == 0) "Save and run" else if (plain) "Run now" else "Save and run", { if (plain) model.runNow(task!!) else model.save(run = true) }, Modifier.weight(1f), enabled = !model.saving)
                 Btn(if (model.saving) "Saving…" else "Save", { model.save() }, Modifier.weight(1f), Look.Primary, enabled = !model.saving && !plain)
             }
         }

@@ -2,6 +2,7 @@
 
 package com.openvibes.pingbuddy.data
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -52,7 +53,8 @@ data class Run(
 
 @Serializable
 data class Schedule(
-    val kind: String = "manual", val at: String? = null, val minutes: Int? = null, val times: List<String>? = null, val days: List<String>? = null,
+    /** Always written: a default value would be left out, and the server needs it. */
+    @EncodeDefault val kind: String = "manual", val at: String? = null, val minutes: Int? = null, val times: List<String>? = null, val days: List<String>? = null,
     val day: Int? = null, val cron: String? = null, val window: List<String>? = null,
 )
 

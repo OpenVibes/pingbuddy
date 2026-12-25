@@ -43,7 +43,7 @@ object Say {
     fun title(r: Run, c: Copy) = title(r, c.agent(r.agentId))
 
     /** One line on what came out. */
-    fun outcome(r: Run): String = r.summary.ifEmpty { firstLine(r.error).ifEmpty { firstLine(r.question).ifEmpty { if (r.going) "Going…" else "No result" } } }
+    fun outcome(r: Run): String = plain(r.summary).ifEmpty { firstLine(r.error).ifEmpty { firstLine(r.question).ifEmpty { if (r.going) "Going…" else "No result" } } }
 
     fun meta(r: Run, t: Times, number: Boolean = false): String = listOfNotNull(
         "#${r.number}".takeIf { number }, trigger(r),
@@ -52,6 +52,9 @@ object Say {
     ).joinToString(" · ")
 
     fun next(task: Task, t: Times) = if (task.nextRunAt != null) "Next ${t.next(task.nextRunAt)}" else if (task.paused) "Schedule paused" else "No next run"
+
+    /** A line of Markdown without its signs. */
+    fun plain(line: String) = line.replace(Regex("""\*\*|`|^#+\s+"""), "")
 
     fun firstLine(s: String) = s.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
 
@@ -65,7 +68,7 @@ object Say {
     fun lastLine(events: List<Event>): String {
         val e = events.lastOrNull { it.kind != "tool_result" && it.text.isNotBlank() } ?: return ""
         val line = firstLine(e.text)
-        return if (e.kind == "tool") line else line.replace(Regex("""\*\*|`|^#+\s+"""), "")
+        return if (e.kind == "tool") line else plain(line)
     }
 
     /** MEMORY.md as a list: one item per bullet or plain line, headings left out. */

@@ -74,6 +74,9 @@ fun Root(model: Model, allow: () -> Unit) {
         // Times are said again every few seconds; everything else changes with the copy.
         var t by remember { mutableStateOf(model.app.times()) }
         LaunchedEffect(c) { while (true) { t = model.app.times(); delay(10_000) } }
+        // A page that was left starts at its top the next time.
+        var was by remember { mutableStateOf(emptyList<String>()) }
+        LaunchedEffect(model.pages.toList()) { (was - model.pages.toSet()).forEach(places::removeState); was = model.pages.toList() }
         Box(Modifier.fillMaxSize().displayCutoutPadding()) {
             BackHandler(model.pages.isEmpty() && model.tab != Tab.Today) { model.tab = Tab.Today }
             BackHandler(model.pages.isNotEmpty()) { model.back() }

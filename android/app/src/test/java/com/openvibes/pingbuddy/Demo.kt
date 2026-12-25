@@ -66,7 +66,7 @@ object Demo {
 
 /** Speaks the runner's side of the contract, so a test decides what an "agent" does. No agent is ever started. */
 class Runner(api: Api) {
-    private val http = OkHttpClient()
+    private val http = OkHttpClient.Builder().readTimeout(40, java.util.concurrent.TimeUnit.SECONDS).build()
     private val token = runBlocking { api.newKey("test runner", "runner").token }
 
     /** What the server handed out: the run and the lease that lets this runner speak for it. */

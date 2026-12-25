@@ -80,7 +80,7 @@ private fun TaskCard(model: Model, c: Copy, t: Times, task: Task) {
         else Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open the last run", role = Role.Button) { model.open("run:${last.id}") }.defaultMinSize(minHeight = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val (word, tone) = Say.chip(last.status)
             Chip(word, tone)
-            Text(last.summary.ifEmpty { "Run #${last.number}" }, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+            Text(Say.plain(last.summary).ifEmpty { "Run #${last.number}" }, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
             Hint(t.ago(last.finishedAt))
         }
         Line()

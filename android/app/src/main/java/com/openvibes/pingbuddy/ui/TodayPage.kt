@@ -8,13 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -65,7 +63,7 @@ fun TodayPage(model: Model, c: Copy, t: Times) {
 
         if (c.today.needsYou.isNotEmpty()) {
             item("needs") { Section("Needs you", "${c.today.needsYou.size}") }
-            items(c.today.needsYou, { "ask-${it.id}" }) { Box(Modifier.padding(bottom = 10.dp).animateItem()) { AskCard(model, c, t, it) } }
+            items(c.today.needsYou, { "ask-${it.id}" }) { Box(Modifier.padding(bottom = 10.dp)) { AskCard(model, c, t, it) } }
         }
 
         item("running") {
@@ -74,7 +72,7 @@ fun TodayPage(model: Model, c: Copy, t: Times) {
             }
             if (c.today.running.isEmpty()) Hint("Nothing is running." + if (Say.runners(c) == 0) " No runner is online." else "", Modifier.padding(bottom = 6.dp))
         }
-        items(c.today.running, { "run-${it.id}" }) { Box(Modifier.padding(bottom = 10.dp).animateItem()) { RunningCard(model, c, t, it) } }
+        items(c.today.running, { "run-${it.id}" }) { Box(Modifier.padding(bottom = 10.dp)) { RunningCard(model, c, t, it) } }
 
         item("next") {
             Section("Next runs")
@@ -134,7 +132,7 @@ private fun NotSent(model: Model, waiting: Int, refused: Int) {
     ).joinToString(" · ")
     Card(Modifier.padding(top = 10.dp), if (refused > 0) Skin.badEdge else Skin.line, { model.open("waiting") }) {
         Row(Modifier.defaultMinSize(minHeight = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, style = Type.small, color = if (refused > 0) Skin.bad else Skin.text, modifier = Modifier.weight(1f))
+            Text(text, style = Type.small, color = if (refused > 0) Skin.bad else Skin.text, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
             Icon(Icons.Right, null, Modifier.size(18.dp), tint = Skin.muted)
         }
     }
@@ -154,12 +152,7 @@ private fun RunningCard(model: Model, c: Copy, t: Times, r: Run) {
     val (word, tone) = Say.chip(r)
     Card(line = Skin.liveEdge, onClick = { model.open("run:${r.id}") }) {
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text(" #${r.number}", style = Type.small, color = Skin.muted)
-                Spacer(Modifier.weight(0.01f).widthIn(min = 8.dp))
-                Chip(word, tone)
-            }
+            NameAndState(name, r.number, word, tone)
             Hint(listOf(Say.cli(r.agent, r.model), r.runner, r.startedAt?.let { "started ${t.ago(it)}" } ?: Say.trigger(r)).filter { it.isNotEmpty() }.joinToString(" · "))
             Text(
                 line.ifEmpty { if (r.status == "queued") "Waiting for a runner…" else "Waiting for output…" }, style = Type.mono, color = if (line.isEmpty()) Skin.muted else Skin.text, maxLines = 1, overflow = TextOverflow.Ellipsis,

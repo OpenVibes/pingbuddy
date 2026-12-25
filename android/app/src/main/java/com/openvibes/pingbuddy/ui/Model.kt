@@ -23,7 +23,6 @@ import com.openvibes.pingbuddy.data.What
 import com.openvibes.pingbuddy.logic.Form
 import com.openvibes.pingbuddy.logic.Plan
 import com.openvibes.pingbuddy.logic.Say
-import com.openvibes.pingbuddy.logic.Times
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -184,10 +183,11 @@ class Model(application: Application, private val saved: SavedStateHandle) : And
     var saving by mutableStateOf(false)
         private set
 
+    private fun local() = app.now().atZone(app.times().zone).toLocalDateTime()
+
     /** Opens task [id], or a new one for 0: as it was left, if it was left unsaved. */
     fun begin(id: Int) {
-        val local = app.now().atZone(Times.zone(app.view().today.tz)).toLocalDateTime()
-        start = app.view().task(id)?.let { Form.of(it, local) } ?: Form(id, plan = Plan.fresh(local))
+        start = app.view().task(id)?.let { Form.of(it, local()) } ?: Form(id, plan = Plan.fresh(local()))
         val left = store.draft("form:$id").takeIf { it.isNotEmpty() }?.let { runCatching { PbJson.decodeFromString<Form>(it) }.getOrNull() }
         form = left ?: start
         if (id == 0) takeShared()
@@ -230,11 +230,11 @@ class Model(application: Application, private val saved: SavedStateHandle) : And
                     }
                 }
                 store.keepDraft("form:${f.id}", "")
-                start = form
-                if (f.id == 0) swap("task:${task.id}") else begin(f.id)
-                if (run) runNow(task) else say(if (f.id == 0) "Task made." else "Saved.")
                 app.trySync()
-                if (pages.lastOrNull() == "task:${task.id}" && !unsaved) begin(task.id)
+                start = Form.of(task, local())
+                form = start
+                if (f.id == 0 && pages.lastOrNull() == "task:new") { if (app.view().task(task.id) != null) swap("task:${task.id}") else back() }
+                if (run) runNow(task) else say(if (f.id == 0) "Task made." else "Saved.")
             } catch (e: ApiError) {
                 look()
                 say(if (e.status == 0) "Not saved: the server can't be reached. What you typed is kept." else e.message.orEmpty())

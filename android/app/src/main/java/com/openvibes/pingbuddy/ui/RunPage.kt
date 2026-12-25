@@ -103,7 +103,8 @@ fun RunPage(model: Model, c: Copy, t: Times, id: Int) {
             Card { Column(Modifier.padding(14.dp)) { Text(run.question, style = Type.body); if (run.reply.isNotEmpty()) Text("You answered: ${run.reply}", style = Type.strong, modifier = Modifier.padding(top = 8.dp)) } }
         }
         item("actions") { Actions(model, run, name, agent) }
-        if (run.error.isNotEmpty()) item("error") { Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).background(Skin.badGround).border(1.dp, Skin.badEdge, Corner).padding(12.dp)) { SelectionContainer { Text(run.error, style = Type.small, color = Skin.bad) } } }
+        if (run.error.isNotEmpty() && run.status !in Run.FAILURES) item("why") { Hint(run.error, Modifier.padding(top = 8.dp)) }
+        else if (run.error.isNotEmpty()) item("error") { Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).background(Skin.badGround).border(1.dp, Skin.badEdge, Corner).padding(12.dp)) { SelectionContainer { Text(run.error, style = Type.small, color = Skin.bad) } } }
         if (run.input.isNotEmpty() && run.trigger != "undo") item("input") { Section("Message"); Card { SelectionContainer { Text(run.input, style = Type.body, modifier = Modifier.padding(14.dp)) } } }
         if (run.result.isNotEmpty()) item("result") { Section("Result"); Card { Written(run.result, Modifier.padding(14.dp)) } }
         if (run.changed.isNotEmpty() || run.diffstat.isNotEmpty()) item("files") {
@@ -150,7 +151,7 @@ private fun Actions(model: Model, run: Run, name: String, agent: Agent?) {
         val words = model.draft(key)
         val reply = asking == "reply"
         Sheet(if (reply) "Reply" else "Continue in tmux", close) {
-            Hint(if (reply) "Starts a new run in the same agent session." else "Opens this conversation again in a tmux session on the runner (${run.agent}), so you can attach and keep going.", Modifier.padding(bottom = 10.dp))
+            Hint(if (reply) "Starts a new run in the same agent session." else "Opens this conversation again in a tmux session on ${run.runner.ifEmpty { "the runner" }}, so you can attach there and keep going.", Modifier.padding(bottom = 10.dp))
             Field(words, { model.keepDraft(key, it) }, if (reply) "What should the agent do next?" else "What to say first (optional)", lines = 3)
             SheetEnd(if (reply) "Send" else "Continue", {
                 model.act(if (reply) acts().followUp(run, name, words) else acts().proceed(run, name, words))

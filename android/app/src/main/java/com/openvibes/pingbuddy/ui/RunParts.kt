@@ -8,9 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import com.openvibes.pingbuddy.data.Copy
 import com.openvibes.pingbuddy.data.Run
 import com.openvibes.pingbuddy.data.What
@@ -55,18 +55,22 @@ import com.openvibes.pingbuddy.logic.Tone
 
 /** One run as a row that opens it. */
 @Composable
-fun RunLine(model: Model, c: Copy, t: Times, r: Run, task: Boolean = true) {
+fun RunLine(model: Model, c: Copy, t: Times, r: Run) {
     val (word, tone) = Say.chip(r)
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { model.open("run:${r.id}") }.padding(horizontal = 14.dp, vertical = 11.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (task) Say.title(r, c) else "Run #${r.number}", style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (task) Text(" #${r.number}", style = Type.small, color = Skin.muted, maxLines = 1)
-            Spacer(Modifier.weight(0.01f).widthIn(min = 8.dp))
-            Chip(word, tone)
-        }
+        NameAndState(Say.title(r, c), r.number, word, tone)
         Text(Say.outcome(r), style = Type.small, color = Skin.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
         Hint(Say.meta(r, t), Modifier.padding(top = 2.dp))
     }
+}
+
+@Composable
+fun NameAndState(name: String, number: Int, word: String, tone: Tone) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(" #$number", style = Type.small, color = Skin.muted, maxLines = 1)
+    }
+    Chip(word, tone)
 }
 
 /** Rows with hairlines between them, in one panel. */
@@ -130,13 +134,22 @@ private fun Blocks(blocks: List<Block>) {
                 }
             }
             is Block.Quote -> Box(Modifier.fillMaxWidth().clip(Corner).background(Skin.raised).padding(10.dp)) { Blocks(b.blocks) }
-            is Block.Table -> Column(Modifier.horizontalScroll(rememberScrollState()).clip(Corner).border(1.dp, Skin.line, Corner)) {
-                (listOf(b.head) + b.rows).forEachIndexed { n, row ->
-                    if (n > 0) Box(Modifier.width((132 * b.head.size).dp).height(1.dp).background(Skin.line))
-                    Row { row.forEach { Text(ink(it), style = if (n == 0) Type.label else Type.small, modifier = Modifier.width(132.dp).padding(8.dp)) } }
-                }
-            }
+            is Block.Table -> Table(b)
             Block.Rule -> Line()
+        }
+    }
+}
+
+/** As wide as its words need, up to a point; it scrolls sideways when that is wider than the phone. */
+@Composable
+private fun Table(b: Block.Table) {
+    val rows = listOf(b.head) + b.rows
+    val letter = with(LocalDensity.current) { Type.small.fontSize.toDp() } * 0.6f
+    val widths = remember(b, letter) { b.head.indices.map { i -> letter * rows.maxOf { r -> r.getOrNull(i)?.sumOf { it.text.length } ?: 0 }.coerceIn(4, 26) + 18.dp } }
+    Column(Modifier.horizontalScroll(rememberScrollState()).clip(Corner).border(1.dp, Skin.line, Corner).width(IntrinsicSize.Max)) {
+        rows.forEachIndexed { n, row ->
+            if (n > 0) Line()
+            Row { widths.forEachIndexed { i, w -> Text(row.getOrNull(i)?.let(::ink) ?: AnnotatedString(""), style = if (n == 0) Type.label else Type.small, modifier = Modifier.width(w).padding(8.dp)) } }
         }
     }
 }

@@ -205,6 +205,7 @@ class LiveTest {
     @Test fun `the next five times, and a schedule in words`() = live {
         val p = phone("seven")
         for (s in Starter.all) assertEquals(s.title, 5, p.api.preview(s.schedule).next.size)
+        assertTrue(p.api.preview(Plan().schedule()).let { it.next.isEmpty() && it.text.isNotEmpty() })
         val words = p.api.parse("every weekday at 9:30")
         assertEquals(listOf("09:30"), words.schedule!!.times)
         assertEquals("weekly", words.schedule!!.kind)

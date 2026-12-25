@@ -85,7 +85,8 @@ fun RunsPage(model: Model, c: Copy, t: Times) {
     val list = remember(filter) { RunList(model, if (filter.count == 0) "runs" else null, filter.query, 50) }
     LaunchedEffect(list, c.here) { list.load() }
     val scope = rememberCoroutineScope()
-    val runs = list.runs
+    // Never looked at before and offline: what Today knows is better than nothing.
+    val runs = list.runs ?: c.today.recent.takeIf { list.away && filter.count == 0 && it.isNotEmpty() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 90.dp)) {
         item("head") {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -120,7 +121,7 @@ fun RunsPage(model: Model, c: Copy, t: Times) {
             Pills(listOf<Pair<Int?, String>>(null to "All") + c.agents.map { it.id to it.name }, filter.agent) { filter = filter.copy(agent = it) }
         }
         Hint("Started", Modifier.padding(top = 14.dp, bottom = 5.dp))
-        Pills(listOf("" to "Any") + Say.trigger.map { it.key to it.value.replaceFirstChar(Char::uppercase) }, filter.trigger) { filter = filter.copy(trigger = it) }
+        Pills(listOf("" to "Any") + listOf("schedule", "manual", "event", "message", "mail", "retry").map { it to Say.trigger.getValue(it).replaceFirstChar(Char::uppercase) }, filter.trigger) { filter = filter.copy(trigger = it) }
         SheetEnd("Show", { picking = false }, "Clear", { filter = Filter(); picking = false })
     }
 }

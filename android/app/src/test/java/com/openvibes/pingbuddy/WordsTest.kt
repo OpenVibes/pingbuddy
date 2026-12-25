@@ -92,6 +92,7 @@ class WordsTest {
             Schedule("daily", times = listOf("08:30", "17:00")), Schedule("weekly", times = listOf("11:00"), days = listOf("sun")), Schedule("monthly", times = listOf("09:00"), day = 31), Schedule("cron", cron = "0 9 * * 1-5"),
         )
         for (s in all) assertEquals(s, Plan.fresh(noon).with(s).schedule())
+        for ((kind, _) in Plan.KINDS) assertTrue(kind, "\"kind\":\"$kind\"" in PbJson.encodeToString(Schedule.serializer(), Plan(kind, date = "2026-12-26", time = "09:00").schedule()))
         assertEquals("days in the week's order", listOf("mon", "sun"), Plan("weekly", days = listOf("sun", "mon")).schedule().days)
     }
 

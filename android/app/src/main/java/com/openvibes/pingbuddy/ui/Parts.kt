@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -49,7 +50,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -228,8 +231,9 @@ fun <T> Pills(options: List<Pair<T, String>>, value: T?, onPick: (T) -> Unit) = 
 fun Sheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0.5f)
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
-            Box(Modifier.fillMaxWidth().weight(1f).clickable(interactionSource = null, indication = null, onClick = close).clearAndSetSemantics {})
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 24.dp), verticalArrangement = Arrangement.Bottom) {
+            // Not a button to a screen reader: that has "Close" and the back gesture.
+            Box(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) { detectTapGestures { close() } })
             SheetBody(title, close, content)
         }
     }
