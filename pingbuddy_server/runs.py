@@ -13,6 +13,10 @@ from .tasks import AGENTS, TRASH_DAYS, token_hash
 
 ACTIVE = ("queued", "taken", "running")
 LIVE = ("taken", "running")
+# A question still open. In an agent's chat any later word from a person answers it, not only the reply to that turn.
+ASKING = ("r.status='needs_you' AND r.reply='' AND NOT (r.task_id IS NULL AND EXISTS (SELECT 1 FROM runs n "
+          "WHERE n.agent_id=r.agent_id AND n.task_id IS NULL AND n.id>r.id AND n.status<>'cancelled' "
+          "AND n.trigger IN ('message','press','reply','mail','continue')))")
 FINISH = ("done", "failed", "timeout", "stopped", "limited", "needs_you")
 SESSIONS_MAX = 50
 RESUMABLE = ("claude", "codex", "opencode")  # CLIs whose interactive mode reopens a conversation by id
@@ -125,7 +129,7 @@ class Runs:
             "now": iso(self.now()), "tz": self.settings.tz, "paused": self.paused_all(),
             "running": q("r.status IN ('taken','running')", "r.id", 50),
             "next": [{"task": self.task_out(t), "at": iso(t["next_run_at"])} for t in nxt],
-            "needs_you": q("r.status='needs_you' AND r.reply=''", "r.id DESC", 50),
+            "needs_you": q(ASKING, "r.id DESC", 50),
             "recent": q("r.status NOT IN ('queued','taken','running')", "r.finished_at DESC, r.id DESC", 20),
             "runners": self.runners(),
         }

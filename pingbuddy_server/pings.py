@@ -16,6 +16,7 @@ from .db import SYSTEM, PingError, iso, jdump, jload
 from .mail import MailError
 from .pingrules import FAILURES, MORE, RETRY_S, inside, minutes, short, stored_agent_pings
 from .pingset import LinkError
+from .runs import ASKING
 
 STATUS_WORDS = {"needs_you": "needs you", "timeout": "hit its time limit", "limited": "hit a usage limit"}
 
@@ -371,7 +372,8 @@ class Pings:
 
         out: list[str] = []
         failed = [r for r in runs if r["status"] in FAILURES]
-        waiting = [r for r in runs if r["status"] == "needs_you" and not r["reply"]]
+        asking = {r["id"] for r in self.db.q(f"SELECT r.id FROM runs r WHERE {ASKING}")}
+        waiting = [r for r in runs if r["id"] in asking]
         if failed:
             out += ["## Failed", ""] + [
                 f"- {when(r)} · {name(r)}" + ("" if r["task_id"] is None else f" run {r['number']}")

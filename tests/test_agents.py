@@ -153,6 +153,19 @@ def test_ask_then_reply_continues_the_conversation(client, runner):
     assert client.get(API + "/agents/trader").json()["status"] == "working"
 
 
+def test_a_question_is_answered_by_any_later_message(client, runner, ws):
+    make(client)
+    take_setup(runner, client, "trader")
+    message(client, "trader", "Look at the list")
+    asked = runner.finish(runner.next(), result="Looked.\nPINGBUDDY: ask Shall I go on?", session_id="sess-1")
+    assert [r["id"] for r in client.get(API + "/today").json()["needs_you"]] == [asked["id"]]
+    assert "Shall I go on?" in ws.pings.digest()["body"].split("## Waiting for you")[1]
+    yes = message(client, "trader", "Yes")                                      # typed in the chat, not as the turn's reply
+    assert client.get(API + "/today").json()["needs_you"] == [] and "## Waiting for you" not in ws.pings.digest()["body"]
+    assert client.post(f"{API}/runs/{yes['id']}/stop").json()["status"] == "cancelled"  # taken back before it was read
+    assert [r["id"] for r in client.get(API + "/today").json()["needs_you"]] == [asked["id"]]
+
+
 def test_skills_change_rewrites_on_the_next_turn(client, runner):
     make(client, skills=["writing/short-replies"])
     got = take_setup(runner, client, "trader")
