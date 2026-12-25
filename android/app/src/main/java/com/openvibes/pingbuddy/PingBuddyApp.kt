@@ -261,8 +261,8 @@ open class PingBuddyApp : Application() {
             notifier.cancelAll()
             current.value = Book(File(books, owner)).also { withContext(Dispatchers.IO) { it.load() } }
         }
+        startWatching()     // before the first sync, which can take long or be cut off
         trySync()
-        startWatching()
     }
 
     /** What waits here for other accounts. */

@@ -101,6 +101,18 @@ class Screens(private val set: String) {
         settle(200)
     }
 
+    /** Types into the field called [field]. */
+    fun type(field: String, words: String) {
+        fun hit(n: SemanticsNode, named: Boolean): SemanticsNode? {
+            val here = named || field in n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("").orEmpty()
+            return n.takeIf { here && it.config.contains(SemanticsActions.SetText) } ?: n.children.firstNotNullOfOrNull { hit(it, here) }
+        }
+        draw()
+        val node = nodes().asReversed().firstNotNullOfOrNull { hit(it, false) } ?: throw AssertionError("no field is called \"$field\"")
+        node.config[SemanticsActions.SetText].action!!(androidx.compose.ui.text.AnnotatedString(words))
+        settle(60)
+    }
+
     /** The top of the accessibility tree of every window. */
     fun nodes(): List<SemanticsNode> = windows().mapNotNull { w -> find(w, androidx.compose.ui.platform.AbstractComposeView::class.java)?.getChildAt(0) as? androidx.compose.ui.node.RootForTest }
         .map { it.semanticsOwner.rootSemanticsNode }

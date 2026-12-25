@@ -162,7 +162,7 @@ class LiveTest {
         assertEquals(listOf(Kind.Finished to first.id), p.rang.filter { it.second == first.id })
     }
 
-    /** What the web app's chat does. The server leaves the question open; see `Overlay.movedOn`. */
+    /** What the web app's chat does. The first 0.1.0 servers left such a question open; see `Overlay.movedOn`. */
     @Test fun `an agent's question that was answered by a plain message is gone here`() = live {
         val p = phone("five")
         val agent = p.agent("trader")
@@ -173,7 +173,7 @@ class LiveTest {
         assertTrue(p.view.today.needsYou.any { it.id == turn.id })
         val said = p.api.send("POST", "/agents/${agent.id}/message", Acts.request(p.acts.message(agent, "Yes")).body)!!
         p.run()
-        assertTrue("the server still lists it", p.api.today().needsYou.any { it.id == turn.id })
+        assertTrue(p.api.today().needsYou.none { it.id == turn.id })
         assertTrue(p.view.today.needsYou.none { it.id == turn.id })
         runner.takeRun(said.id).ends("Done.")
     }

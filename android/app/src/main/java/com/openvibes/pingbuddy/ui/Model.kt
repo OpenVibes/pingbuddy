@@ -26,6 +26,7 @@ import com.openvibes.pingbuddy.logic.Say
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /** The web app's sections, in its order; Settings is behind the menu. */
@@ -252,7 +253,8 @@ class Model(application: Application, private val saved: SavedStateHandle) : And
 
     // ---- the account
 
-    suspend fun signIn(server: String, email: String, password: String, name: String? = null) {
+    /** In the model's scope, not the caller's: the sign-in screen closes as soon as the account is there and must not take the rest with it. */
+    suspend fun signIn(server: String, email: String, password: String, name: String? = null) = viewModelScope.async {
         app.signIn(server, email, password, "${Build.MANUFACTURER} ${Build.MODEL}".trim(), name)
         again = false
         words.clear()
@@ -261,7 +263,7 @@ class Model(application: Application, private val saved: SavedStateHandle) : And
         if (others > 0) say("${count(others, "thing")} wait${if (others == 1) "s" else ""} for another account. They are sent when you sign in there again.")
         // Text shared into the app before anybody was signed in.
         if (store.draft(Store.SHARED).isNotEmpty()) go("task:new")
-    }
+    }.await()
 
     /** The sign-in screen again; the copy and what waits stay. */
     fun signInAgain() { again = true }

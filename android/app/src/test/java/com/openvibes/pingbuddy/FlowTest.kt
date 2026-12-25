@@ -1,5 +1,6 @@
 package com.openvibes.pingbuddy
 
+import androidx.work.WorkManager
 import com.openvibes.pingbuddy.data.Store
 import com.openvibes.pingbuddy.ui.Tab
 import kotlinx.coroutines.runBlocking
@@ -10,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -25,7 +27,18 @@ class FlowTest {
             // Shared before anybody was signed in.
             s.app.store.keepDraft(Store.SHARED, "Look at https://example.com/a")
             s.open { a, m ->
-                s.signIn()
+                val ring = android.Manifest.permission.POST_NOTIFICATIONS
+                shadowOf(s.app).denyPermissions(ring)
+                assertFalse(m.askNotifications)
+                // Through the form itself: it closes in the middle of signing in, and what comes after must still happen.
+                s.type("Server address", Demo.address); s.type("Email", Demo.EMAIL); s.type("Password", Demo.PASSWORD)
+                s.tapText("Sign in")
+                s.until { m.askNotifications }
+                assertEquals("the check every 15 minutes", 1, WorkManager.getInstance(s.app).getWorkInfosForUniqueWork("pingbuddy-sync").get().count { !it.state.isFinished })
+                assertEquals("what was shared before signing in opens by itself", "task:new", m.pages.lastOrNull())
+                shadowOf(s.app).grantPermissions(ring)
+                m.look()
+                assertFalse(m.askNotifications)
                 val api = m.app.api()!!
                 val runner = Runner(api)
                 fun server() = runBlocking { api.tasks() }
