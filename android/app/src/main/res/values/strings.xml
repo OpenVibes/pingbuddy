@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">PingBuddy</string>
+    <string name="widget_name">Your agents now</string>
+    <string name="widget_about">What needs you, what is running and what runs next</string>
+    <string name="tile_name">Pause all</string>
+    <string name="share_label">New PingBuddy task</string>
+    <string name="shortcut_new">New task</string>
+</resources>

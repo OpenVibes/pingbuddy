@@ -1,0 +1,7 @@
+<resources>
+    <!-- Dark only, like the web app. -->
+    <style name="Theme.PingBuddy" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">#FF8A3D</item>
+    </style>
+</resources>

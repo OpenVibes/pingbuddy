@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="new" android:enabled="true" android:icon="@drawable/ic_shortcut_new" android:shortcutShortLabel="@string/shortcut_new">
+        <intent android:action="com.openvibes.pingbuddy.NEW" android:targetPackage="com.openvibes.pingbuddy" android:targetClass="com.openvibes.pingbuddy.MainActivity" />
+    </shortcut>
+</shortcuts>
