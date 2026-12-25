@@ -3,6 +3,8 @@ package com.openvibes.pingbuddy.logic
 import com.openvibes.pingbuddy.data.PbJson
 import com.openvibes.pingbuddy.data.Schedule
 import com.openvibes.pingbuddy.data.Task
+import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -11,8 +13,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import java.time.LocalDate
-import java.time.LocalDateTime
 
 /** When a task runs, as it is typed. Every kind keeps its own values, so going back and forth loses nothing. */
 @Serializable

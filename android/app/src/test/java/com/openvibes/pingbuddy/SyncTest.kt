@@ -14,6 +14,8 @@ import com.openvibes.pingbuddy.data.Transcript
 import com.openvibes.pingbuddy.data.What
 import com.openvibes.pingbuddy.logic.Acts
 import com.openvibes.pingbuddy.logic.Item
+import java.io.File
+import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -27,8 +29,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
-import java.time.Instant
 
 /** The outbox against a small server that says yes, no, "not now", or nothing. */
 class SyncTest {

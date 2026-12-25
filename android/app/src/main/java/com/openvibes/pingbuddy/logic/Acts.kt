@@ -5,11 +5,11 @@ import com.openvibes.pingbuddy.data.Row
 import com.openvibes.pingbuddy.data.Run
 import com.openvibes.pingbuddy.data.Task
 import com.openvibes.pingbuddy.data.What
+import java.time.Instant
+import java.util.UUID
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.time.Instant
-import java.util.UUID
 
 /** What a tap means, as a row for the outbox, and what a row says to the server. */
 class Acts(private val now: Instant) {

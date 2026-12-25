@@ -28,12 +28,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.openvibes.pingbuddy.data.Api
-import com.openvibes.pingbuddy.data.isPrivate
 import com.openvibes.pingbuddy.data.Store
+import com.openvibes.pingbuddy.data.isPrivate
 import com.openvibes.pingbuddy.data.tidyAddress
 import com.openvibes.pingbuddy.logic.Say
-import kotlinx.coroutines.launch
 import java.io.IOException
+import kotlinx.coroutines.launch
 
 /** The server, the email, the password. On a fresh server it makes the first account instead. */
 @Composable

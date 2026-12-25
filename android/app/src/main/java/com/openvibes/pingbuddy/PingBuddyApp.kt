@@ -23,6 +23,10 @@ import com.openvibes.pingbuddy.service.Notifier
 import com.openvibes.pingbuddy.service.PauseTile
 import com.openvibes.pingbuddy.service.SyncWorker
 import com.openvibes.pingbuddy.widget.NowWidget
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,10 +45,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
-import java.io.File
-import java.io.IOException
-import java.security.MessageDigest
-import java.time.Instant
 
 open class PingBuddyApp : Application() {
     /** Work that must finish even when the screen that asked for it is gone. */

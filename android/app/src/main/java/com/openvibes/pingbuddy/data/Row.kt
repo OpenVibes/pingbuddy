@@ -1,8 +1,8 @@
 package com.openvibes.pingbuddy.data
 
-import kotlinx.serialization.Serializable
 import java.time.Duration
 import java.time.Instant
+import kotlinx.serialization.Serializable
 
 /** What can be done without a connection. [starts]: it starts an agent, so it must not go out hours later by surprise. */
 @Serializable

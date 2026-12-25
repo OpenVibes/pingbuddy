@@ -14,12 +14,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.openvibes.pingbuddy.ui.Model
+import java.io.File
+import java.time.Duration
 import kotlinx.coroutines.async
 import org.junit.Assert.assertTrue
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import java.io.File
-import java.time.Duration
 
 /** Draws the real activity to a picture, dialogs on top and in the middle, the way a phone puts its windows together. */
 class Screens(private val set: String) {

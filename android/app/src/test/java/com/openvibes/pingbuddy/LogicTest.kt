@@ -18,13 +18,13 @@ import com.openvibes.pingbuddy.logic.Overlay
 import com.openvibes.pingbuddy.logic.Say
 import com.openvibes.pingbuddy.logic.Times
 import com.openvibes.pingbuddy.logic.Told
+import java.time.Instant
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Instant
-import java.time.ZoneId
 
 class LogicTest {
     private val now = Instant.parse("2026-12-25T10:00:00Z")

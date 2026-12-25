@@ -21,8 +21,8 @@ import com.openvibes.pingbuddy.logic.News
 import com.openvibes.pingbuddy.ui.Model
 import com.openvibes.pingbuddy.ui.PingBuddyTheme
 import com.openvibes.pingbuddy.ui.Root
-import kotlinx.coroutines.launch
 import java.io.IOException
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: Model by viewModels()

@@ -2,12 +2,12 @@ package com.openvibes.pingbuddy.data
 
 import com.openvibes.pingbuddy.logic.Overlay
 import com.openvibes.pingbuddy.logic.Told
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import java.io.File
-import java.io.IOException
 
 /**
  * What the phone keeps for one account on one server: the last copy, what waits to be sent, what its owner was told, and the

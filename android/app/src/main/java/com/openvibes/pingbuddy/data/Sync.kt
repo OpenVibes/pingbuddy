@@ -3,12 +3,12 @@ package com.openvibes.pingbuddy.data
 import com.openvibes.pingbuddy.logic.Acts
 import com.openvibes.pingbuddy.logic.Item
 import com.openvibes.pingbuddy.logic.News
+import java.io.IOException
+import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.IOException
-import java.time.Instant
 
 /** Sends what waits, in the order it was made, then fetches a new copy and works out what its owner has to hear. */
 class Sync(private val book: () -> Book?, private val api: () -> Api?, private val now: () -> Instant, private val tell: Teller) {

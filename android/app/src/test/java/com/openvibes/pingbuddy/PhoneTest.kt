@@ -14,6 +14,7 @@ import com.openvibes.pingbuddy.data.Task
 import com.openvibes.pingbuddy.service.Notifier
 import com.openvibes.pingbuddy.service.PauseTile
 import com.openvibes.pingbuddy.ui.ShareActivity
+import java.time.Instant
 import kotlinx.coroutines.async
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -32,7 +33,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.time.Instant
 
 /** The parts that only exist on a phone: notifications and their buttons, the tile, the share sheet, two accounts. The server is a small stand-in. */
 @RunWith(RobolectricTestRunner::class)

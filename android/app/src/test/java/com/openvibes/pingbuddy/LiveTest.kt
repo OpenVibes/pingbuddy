@@ -14,6 +14,8 @@ import com.openvibes.pingbuddy.logic.Item
 import com.openvibes.pingbuddy.logic.Kind
 import com.openvibes.pingbuddy.logic.Plan
 import com.openvibes.pingbuddy.logic.Starter
+import java.time.Instant
+import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -31,8 +33,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.time.Instant
-import java.time.LocalDateTime
 
 /** The app's own client, outbox and copy against a real PingBuddy server with the demo's data. */
 class LiveTest {

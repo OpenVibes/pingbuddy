@@ -6,26 +6,26 @@ import com.openvibes.pingbuddy.data.Api
 import com.openvibes.pingbuddy.data.Lock
 import com.openvibes.pingbuddy.data.PbJson
 import com.openvibes.pingbuddy.data.string
+import java.io.File
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URI
+import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.add
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
-import java.io.File
-import java.io.RandomAccessFile
-import java.net.HttpURLConnection
-import java.net.URI
-import java.time.Instant
 
 /** The app with a clock that can be moved, and a token kept in the open: a computer has no Android Keystore. */
 class TestApp : PingBuddyApp() {
