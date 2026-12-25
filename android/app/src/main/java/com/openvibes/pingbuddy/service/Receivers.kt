@@ -102,7 +102,7 @@ class PauseTile : TileService() {
                 !signedIn -> "Sign in first"
                 !app.store.isOwner -> "Owner only"
                 c.today.paused -> "Nothing new starts"
-                c.today.running.isNotEmpty() -> "${c.today.running.size} running"
+                c.today.active > 0 -> "${c.today.active} running"
                 else -> "Runs on schedule"
             }
             tile.updateTile()

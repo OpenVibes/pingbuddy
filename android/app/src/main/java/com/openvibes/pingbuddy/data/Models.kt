@@ -79,7 +79,10 @@ data class Runner(
 data class Today(
     val now: String = "", val tz: String = "UTC", val paused: Boolean = false, val running: List<Run> = emptyList(), val next: List<NextUp> = emptyList(),
     val needsYou: List<Run> = emptyList(), val recent: List<Run> = emptyList(), val runners: List<Runner> = emptyList(),
-)
+) {
+    /** How many really run; [running] also has those that wait for a runner. */
+    val active get() = running.count { it.status != "queued" }
+}
 
 @Serializable data class Commit(val commit: String, val subject: String = "", val at: String? = null, val files: List<String> = emptyList())
 @Serializable

@@ -75,13 +75,13 @@ private fun Now(c: Copy, signedIn: Boolean, t: Times) {
     val context = LocalContext.current
     val asks = c.today.needsYou.size
     val entries = c.today.needsYou.map { Entry(Say.title(it, c), Say.firstLine(it.question).ifEmpty { "Needs you" }, Skin.warn, "run:${it.id}") } +
-        c.today.running.map { Entry(Say.title(it, c), it.startedAt?.let { at -> "Running since ${t.at(at)}" } ?: "Starting", Skin.accent, "run:${it.id}") } +
+        c.today.running.map { Entry(Say.title(it, c), it.startedAt?.let { at -> "Running since ${t.at(at)}" } ?: Say.chip(it).first, Skin.accent, "run:${it.id}") } +
         c.today.next.take(3).map { Entry(it.task.title, "Next ${t.at(it.at)}", Skin.muted, "task:${it.task.id}") }
     Column(GlanceModifier.fillMaxSize().background(Skin.panel).cornerRadius(18.dp).padding(horizontal = 14.dp)) {
         Row(GlanceModifier.fillMaxWidth().clickable(open(context, "today")).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Image(ImageProvider(R.drawable.ic_launcher_foreground), null, GlanceModifier.size(26.dp))
             Text(
-                when { !signedIn -> "PingBuddy"; asks > 0 -> "$asks need${if (asks == 1) "s" else ""} you"; c.today.paused -> "All runs are paused"; c.today.running.isNotEmpty() -> "${c.today.running.size} running"; else -> "Nothing needs you" },
+                when { !signedIn -> "PingBuddy"; asks > 0 -> "$asks need${if (asks == 1) "s" else ""} you"; c.today.paused -> "All runs are paused"; c.today.active > 0 -> "${c.today.active} running"; else -> "Nothing needs you" },
                 GlanceModifier.defaultWeight().padding(start = 6.dp), maxLines = 1, style = TextStyle(color = ColorProvider(if (asks > 0) Skin.warn else Skin.text), fontSize = 15.sp, fontWeight = FontWeight.Bold),
             )
             if (signedIn && !c.isEmpty) Text(t.clock(java.time.Instant.ofEpochMilli(c.here)), style = TextStyle(color = ColorProvider(Skin.muted), fontSize = 12.sp))

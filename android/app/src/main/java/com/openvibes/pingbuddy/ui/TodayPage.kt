@@ -69,7 +69,7 @@ fun TodayPage(model: Model, c: Copy, t: Times) {
         }
 
         item("running") {
-            Section("Running now", if (c.today.running.isEmpty()) "" else "${c.today.running.size}") {
+            Section("Running now", if (c.today.active == 0) "" else "${c.today.active}") {
                 if (model.isOwner && !c.today.paused) Btn("Pause all", { model.act(model.app.acts().pauseAll(true)) }, look = Look.Quiet, icon = Icons.Pause)
             }
             if (c.today.running.isEmpty()) Hint("Nothing is running." + if (Say.runners(c) == 0) " No runner is online." else "", Modifier.padding(bottom = 6.dp))
@@ -162,7 +162,7 @@ private fun RunningCard(model: Model, c: Copy, t: Times, r: Run) {
             }
             Hint(listOf(Say.cli(r.agent, r.model), r.runner, r.startedAt?.let { "started ${t.ago(it)}" } ?: Say.trigger(r)).filter { it.isNotEmpty() }.joinToString(" · "))
             Text(
-                line.ifEmpty { "Waiting for output…" }, style = Type.mono, color = if (line.isEmpty()) Skin.muted else Skin.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                line.ifEmpty { if (r.status == "queued") "Waiting for a runner…" else "Waiting for output…" }, style = Type.mono, color = if (line.isEmpty()) Skin.muted else Skin.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).background(Skin.ground).border(1.dp, Skin.line, Corner).padding(10.dp).semantics { contentDescription = "Last line: $line" },
             )
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) { Btn("Stop", { model.act(model.app.acts().stop(r.id, name)) }) }

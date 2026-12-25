@@ -93,7 +93,9 @@ class Sync(private val book: () -> Book?, private val api: () -> Api?, private v
         val today = async { api.today() }
         val tasks = async { api.tasks() }
         val agents = async { api.agents() }
-        val copy = Copy(now().toEpochMilli(), today.await(), tasks.await(), agents.await())
+        // `/today` leaves out what still waits for a runner, and then "Run now" would seem to have done nothing.
+        val queued = async { api.runs(mapOf("status" to "queued", "limit" to 50)).runs }
+        val copy = Copy(now().toEpochMilli(), today.await().let { t -> t.copy(running = (t.running + queued.await().sortedBy { it.id }).distinctBy { it.id }) }, tasks.await(), agents.await())
         val told = book.told
         val more = mutableListOf<Run>()
         if (News.needsMore(told, copy)) {

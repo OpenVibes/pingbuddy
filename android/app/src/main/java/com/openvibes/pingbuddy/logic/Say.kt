@@ -117,7 +117,7 @@ object Say {
 
     /** When the server has made the run. */
     fun made(run: Run): String = when {
-        run.status == "skipped" -> "Skipped: ${run.error.ifEmpty { "a run of this task is still going" }}."
+        run.status == "skipped" -> "Skipped: ${run.error.ifEmpty { "a run of this task is still going" }.trimEnd('.')}."
         run.taskId == null -> "Turn #${run.number} is queued."
         else -> "Run #${run.number} is queued."
     }
