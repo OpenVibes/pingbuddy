@@ -63,7 +63,7 @@ export function drawCard(c, { title, no, lines = [], big = "" }) {
   x.fillRect(212, 400, 2, 414);
   lines.slice(-8, -1).forEach((l, i) => { punch(x, l.time, P, 452 + i * 58, 40, INK, { seed: i + 3 }); punch(x, l.text, 232, 452 + i * 58, 36, l.color, { weight: 600, seed: i + 5, max: w - 232 - P }); });
   x.restore();
-  if (big) stamp(x, big, w * 0.6, 176, 74, -0.11, RED, no);
+  if (big) stamp(x, big, w * 0.7, 168, 54, -0.13, RED, no);
 }
 
 /** The card, grown: the whole job on one form. */

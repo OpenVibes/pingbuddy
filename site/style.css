@@ -60,6 +60,7 @@ html:not(.js) .nav { position: absolute; }
 .hero { padding: 96px var(--pad) 24px; }
 h1 { font-size: clamp(48px, 7.6vw, 150px); }
 h1 span { white-space: nowrap; }
+.lede p { text-wrap: pretty; }
 .lede { max-width: 34em; margin-top: 24px; }
 .poster { width: 100%; height: auto; margin: 32px 0 22px; border-radius: 6px; }
 @media (min-width: 900px) {
@@ -140,6 +141,10 @@ html:not(.js) .question { min-height: 0; }
 .live[data-layout="tall"] .hero { width: auto; padding: 72px var(--pad) 16px; }
 .live[data-layout="tall"] h1 { font-size: clamp(44px, min(13.6vw, 8.4vh), 118px); }
 .live[data-layout="tall"] .lede { font-size: clamp(16px, 2.3vw, 20px); line-height: 1.42; width: auto; max-width: 34em; margin-top: 12px; }
+/* small windows have no room beside the clock: an open question takes the place of the line and the two buttons */
+.live:is([data-layout="tall"], [data-layout="low"]).asking :is(.said, .hands) { display: none; }
+.live:is([data-layout="tall"], [data-layout="low"]).asking .ask { max-width: none; margin: 0; }
+@media (max-height: 800px) { .live[data-layout="wide"].asking :is(.said, .hint) { display: none; } }
 .live[data-layout="tall"] .lede .go, .live[data-layout="tall"] .hint { display: none; }
 .live[data-layout="tall"] .play { width: auto; }
 .live[data-layout="tall"] .said { font-size: 16px; min-height: 2.8em; }
@@ -177,3 +182,7 @@ html:not(.js) .question { min-height: 0; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; } }
 html:not(.live) .hint { display: none; }
+.live[data-layout="low"] .lede p { font-size: 15px; line-height: 1.4; }
+.live[data-layout="low"] .ask { padding: 10px 14px 12px; }
+.live[data-layout="low"] .ask p { font-size: 15px; margin-bottom: 8px; }
+.live[data-layout="low"].asking .lede { display: none; }

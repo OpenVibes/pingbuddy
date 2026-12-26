@@ -89,7 +89,7 @@ function pullPlug() {
   target = clock.now;
   if (clock.power) { clock.unplug(); line(clock.now, "No power, no clock. Turn the hands and see what piles up."); }
   else {
-    hush = true; const { missed, made, dark } = clock.plug(); hush = false; const h = Math.floor(dark / 60), long = h ? `${h} ${h === 1 ? "hour" : "hours"}` : `${Math.round(dark)} minutes`;
+    hush = true; const { missed, made, dark } = clock.plug(); hush = false; const h = dark < 60 ? 0 : Math.round(dark / 60), long = h ? `${h} ${h === 1 ? "hour" : "hours"}` : `${Math.round(dark)} minutes`;
     line(clock.now, missed ? `${long[0].toUpperCase()}${long.slice(1)} dark, ${missed} ${missed === 1 ? "run" : "runs"} missed, ${made} caught up. One per task, not a pile.` : "Back on, and nothing was missed.");
   }
   plug.textContent = clock.power ? "Pull the plug" : "Put it back"; plug.classList.toggle("on", !clock.power); hour.textContent = clock.power ? "One hour on" : "Four hours on"; hour.dataset.turn = clock.power ? 60 : 240; hour.classList.toggle("on", clock.power);

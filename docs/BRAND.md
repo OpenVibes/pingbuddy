@@ -16,6 +16,6 @@
 | Red | `#FF5D5D` | Failed, timed out |
 
 - **App type:** the system's own font, and its monospace for logs.
-- **Website:** a factory time clock on a workshop wall. Card paper `#ECDCB9`, ink `#241C16`, one warm lamp. Type is Libre Franklin (SIL Open Font License, bundled in `site/assets/fonts/`), heavy for headlines, like enamel signs and printed cards.
+- **Website:** a factory time clock on a workshop wall. Card paper `#ECDCB9`, ink `#241C16`, one warm lamp, no second light source. Type is Libre Franklin (SIL Open Font License, bundled in `site/assets/fonts/`), heavy for headlines, like enamel signs and printed cards.
 - **Words:** short and dry. Tasks are cards, a run is a shift, the bell is for questions. Say the danger first and in normal size.
 - **Avoid:** gradients, glows, glass, floating particles, robots, clocks with faces.

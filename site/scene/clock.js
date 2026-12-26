@@ -1,6 +1,6 @@
 // The time clock: a stove-enamelled case, a dial shaped like the app's icon, two bells, and a chin with two slots.
 import { DoubleSide, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Path, Shape } from "../vendor/three.js";
-import { CREAM, TANGERINE, add, box, brass, canvas2d, enamel, flat, gear, matte, pin, ring, rod, rounded, sheet, slab, smooth, solid, steel, texture, turned } from "./kit.js";
+import { CREAM, DIALPAINT, TANGERINE, add, box, brass, canvas2d, enamel, flat, gear, matte, pin, ring, rod, rounded, sheet, slab, smooth, solid, steel, texture, turned } from "./kit.js";
 import { drawDial, drawEnamel, drawPlate } from "./print.js";
 import { CHIN, DIAL, SLOT } from "./places.js";
 
@@ -58,7 +58,7 @@ export function makeClock() {
   add(wheel, ring(R1, R0, 0.1, 0.02, 96), gold); add(wheel, flat((() => { const s = new Shape(); s.absarc(0, 0, R1 - 0.03, 0, TAU); const h = new Path(); h.absarc(0, 0, R0 + 0.03, 0, TAU, true); s.holes.push(h); return s; })(), [-R1, -R1, R1 * 2, R1 * 2], 96), new MeshStandardMaterial({ map: texture(wc), metalness: 0.75, roughness: 0.42 }), 0, 0, 0.102, false);
   for (let i = 0; i < 4; i++) { const a = add(wheel, slab(R0 * 2 + 0.06, 0.13, 0.05, 0.02, 0.012), metal, 0, 0, 0.02); a.rotation.z = (i * Math.PI) / 4; }
   add(wheel, ring(0.34, 0, 0.13, 0.03, 40), gold); add(wheel, pin(0.09, 0.5), steel());
-  const pins = new InstancedMesh(pin(0.036, 0.34, 10), enamel(TANGERINE, { roughness: 0.4 }), 96); pins.castShadow = true; pins.frustumCulled = false; wheel.add(pins);
+  const pins = new InstancedMesh(pin(0.036, 0.34, 10), enamel(DIALPAINT, { roughness: 0.4 }), 96); pins.castShadow = true; pins.frustumCulled = false; wheel.add(pins);
   // the finger that the pins trip, at the top
   const finger = new Group(); finger.position.set(0.62, 1.72, 0.6); works.add(finger);
   { const s = new Shape(); s.moveTo(-0.09, 0.09); s.lineTo(-0.66, 0.0); s.lineTo(-0.72, -0.2); s.lineTo(-0.58, -0.1); s.lineTo(0, -0.1); s.absarc(0, 0, 0.11, -Math.PI / 2, Math.PI / 2, false); s.closePath(); add(finger, solid(s, 0.07, 0.015, 12), steel({ color: "#b9b2aa" })); add(finger, ring(0.06, 0, 0.12, 0.02, 18), gold); }
