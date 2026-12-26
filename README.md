@@ -5,6 +5,7 @@ Runs your coding agents on a schedule, on your own computer. No cloud, no outsid
 <p align="center">
 <a href="https://pingbuddy.servewell.site/"><b>Website</b></a> ·
 <a href="https://github.com/OpenVibes/pingbuddy/releases/latest">Download</a> ·
+<a href="https://github.com/OpenVibes/pingbuddy/releases/latest/download/PingBuddy_demo.mp4">Film</a> ·
 <a href="#safety-first"><b>Safety first</b></a> ·
 <a href="#try-the-demo">Demo</a> ·
 <a href="#run-it">Run it</a> ·
