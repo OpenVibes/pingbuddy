@@ -241,23 +241,23 @@
       </div>
       <div class="shots">
         <figure class="shot" id="shot-today" role="tabpanel" aria-labelledby="tab-today">
-          <img src="assets/shots/web-today.webp" width="1800" height="1125" loading="lazy" alt="Today: an open question with a reply box, the next runs, and the latest results.">
+          <picture><source media="(max-width: 760px)" srcset="assets/shots/web-today-small.webp" width="780" height="1080"><img src="assets/shots/web-today.webp" width="1800" height="1125" loading="lazy" alt="Today: an open question with a reply box, the next runs, and the latest results."></picture>
           <figcaption><b>Today.</b> What waits for you, what is next, what just finished.</figcaption>
         </figure>
         <figure class="shot" id="shot-run" role="tabpanel" aria-labelledby="tab-run">
-          <img src="assets/shots/web-run.webp" width="1800" height="1125" loading="lazy" alt="One run with its question, its transcript and its result.">
+          <picture><source media="(max-width: 760px)" srcset="assets/shots/web-run-small.webp" width="780" height="1080"><img src="assets/shots/web-run.webp" width="1800" height="1125" loading="lazy" alt="One run with its question, its transcript and its result."></picture>
           <figcaption><b>A run.</b> The question, the transcript, the exact prompt the agent got.</figcaption>
         </figure>
         <figure class="shot" id="shot-tasks" role="tabpanel" aria-labelledby="tab-tasks">
-          <img src="assets/shots/web-tasks.webp" width="1800" height="1125" loading="lazy" alt="The list of tasks with schedule, agent, last result and next run.">
+          <picture><source media="(max-width: 760px)" srcset="assets/shots/web-tasks-small.webp" width="780" height="1080"><img src="assets/shots/web-tasks.webp" width="1800" height="1125" loading="lazy" alt="The list of tasks with schedule, agent, last result and next run."></picture>
           <figcaption><b>Tasks.</b> The rack. Run one now, or pause it.</figcaption>
         </figure>
         <figure class="shot" id="shot-edit" role="tabpanel" aria-labelledby="tab-edit">
-          <img src="assets/shots/web-edit.webp" width="1800" height="1125" loading="lazy" alt="The form for a task, with the schedule and its next five times.">
+          <picture><source media="(max-width: 760px)" srcset="assets/shots/web-edit-small.webp" width="780" height="1080"><img src="assets/shots/web-edit.webp" width="1800" height="1125" loading="lazy" alt="The form for a task, with the schedule and its next five times."></picture>
           <figcaption><b>The form.</b> Type when, and see the next five times before you save.</figcaption>
         </figure>
         <figure class="shot" id="shot-pings" role="tabpanel" aria-labelledby="tab-pings">
-          <img src="assets/shots/web-pings.webp" width="1800" height="1125" loading="lazy" alt="The pings page: which event goes where, quiet hours and the latest messages.">
+          <picture><source media="(max-width: 760px)" srcset="assets/shots/web-pings-small.webp" width="780" height="1080"><img src="assets/shots/web-pings.webp" width="1800" height="1125" loading="lazy" alt="The pings page: which event goes where, quiet hours and the latest messages."></picture>
           <figcaption><b>Pings.</b> Which event goes where, and when to hold it.</figcaption>
         </figure>
       </div>
@@ -299,7 +299,7 @@ docker compose -f server/docker-compose.yml up -d --build</pre><button type="but
           <div class="code"><pre tabindex="0">http://my-server:8750/app/</pre><button type="button" class="copy">Copy</button></div>
         </li>
         <li>
-          <div><h3>Hire a runner</h3><p>On the computer that has your agents, inside your sandbox’s <code>PATH</code>. One file, Python 3.9 or newer, nothing else to install. Linux and macOS.</p></div>
+          <div><h3>Hire a runner</h3><p>On the computer that has your agents, with your sandbox’s commands first on <code>PATH</code>. One file, Python 3.9 or newer, nothing else to install. Linux and macOS.</p></div>
           <div class="code"><pre tabindex="0">curl -fsS http://my-server:8750/runner.py -o ~/pingbuddy-runner.py
 python3 ~/pingbuddy-runner.py setup --server http://my-server:8750 --key pbk_…
 python3 ~/pingbuddy-runner.py status

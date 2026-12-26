@@ -72,7 +72,7 @@ main > .write { padding-top: 0; }
 .tabs button:hover { color: var(--text); background: #221d19; }
 .tabs button[aria-selected="true"] { background: var(--card); color: var(--ink); }
 .ways { display: grid; grid-template-rows: auto 1fr; gap: 14px; }
-.way { grid-area: 2 / 1; display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 20px 4vw; align-items: end; }
+.way { grid-area: 2 / 1; display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 20px 4vw; align-items: start; }
 .js .way.off { visibility: hidden; }
 .way p { max-width: 27em; color: var(--muted); }
 .code { position: relative; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; align-self: start; }
@@ -90,6 +90,7 @@ main > .screens { padding-top: 0; }
 .shot { grid-area: 1 / 1; }
 .shot[hidden] { display: none; }
 .shot img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.shot picture { display: block; }
 .shot figcaption { margin-top: 18px; max-width: 40em; }
 html:not(.js) .shots { display: block; } html:not(.js) .shot { margin-bottom: 60px; }
 main > .pocket { padding-top: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 0 6vw; align-items: center; }
