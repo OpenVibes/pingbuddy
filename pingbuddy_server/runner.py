@@ -853,8 +853,9 @@ LIVE_SESSIONS = {}  # tmux sessions of visible runs going now -> their tmux sock
 
 def tmux(cfg, *args, stdin=None):
     sock = cfg.get("tmux_socket") or ""
-    return subprocess.run(["tmux"] + (["-L", sock] if sock else []) + list(args), input=stdin,
-                          capture_output=True, text=True, timeout=15)
+    # -u: without a UTF-8 locale (a bare server, a container) tmux prints "_" for every tab and accent it lists.
+    return subprocess.run(["tmux", "-u"] + (["-L", sock] if sock else []) + list(args), input=stdin,
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=15)
 
 
 def exact(target):
@@ -909,7 +910,8 @@ def cpu_seconds(text):
 def processes():
     """{pid: (ppid, cpu seconds, argv words)} from ps (Linux and macOS)."""
     try:
-        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,time=,args="], capture_output=True, text=True,
+        # -ww: ps may cut lines at 80 columns, which hides the agent's or the jail's name behind a long path.
+        out = subprocess.run(["ps", "-A", "-ww", "-o", "pid=,ppid=,time=,args="], capture_output=True, text=True,
                              timeout=15).stdout
     except (OSError, subprocess.SubprocessError):
         return {}

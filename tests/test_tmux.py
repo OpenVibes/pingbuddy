@@ -303,6 +303,17 @@ def test_heartbeat_lists_agent_sessions(env):
     assert found["bare"]["since"].endswith("+00:00")
 
 
+def test_sessions_are_found_without_a_utf8_locale(env, monkeypatch):
+    cfg, tmp = env
+    for name in ("LANG", "LC_CTYPE", "LANGUAGE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LC_ALL", "C")
+    folder = tmp / "Büro"
+    folder.mkdir()
+    own_session(cfg, "jailed", "bwrap", "claude", cwd=folder)
+    assert [(s["target"], s["cwd"]) for s in R.agent_sessions(cfg)] == [("jailed", str(folder))]
+
+
 def test_find_agent_takes_the_cli_below_the_jail():
     table = {
         10: (1, 0, ["-zsh"]),
