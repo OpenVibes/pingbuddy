@@ -9,7 +9,7 @@ export const ramp = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t 
 export const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
 export function dice(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 
-export const TANGERINE = "#ff8a3d", DIALPAINT = "#e67a12", GROUND = "#0e0c0b", CREAM = "#f3eee9", CARD = "#ecdcb9", INK = "#241c16", TEAL = "#0d7f70", RED = "#c22f2b", AMBER = "#ffc24b";
+export const TANGERINE = "#ff8a3d", DIALPAINT = "#d46a08", GROUND = "#0e0c0b", CREAM = "#f3eee9", CARD = "#ecdcb9", INK = "#241c16", TEAL = "#0d7f70", RED = "#c22f2b", AMBER = "#ffc24b";
 export const SANS = '"Libre Franklin", "Franklin Gothic Medium", Arial, sans-serif';
 
 export const canvas2d = (w, h) => { const c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h); return c; };

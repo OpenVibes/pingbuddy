@@ -37,7 +37,7 @@ export class Punch {
       else if (a.state === "rise" && a.t >= RISE) { if (a.ops[0]?.in) { a.state = "down"; a.t = 0; } else { a.state = "home"; a.t = 0; } }
       else if (a.state === "home") { if (a.t > HOME * 0.3 && this.taken[a.slot] === a) this.taken[a.slot] = null; if (a.t >= HOME) { a.state = "rack"; a.t = 0; } }
 
-      const up = asks ? 0.42 : a.ops[0]?.in && a.state === "rack" ? 0.22 : 0; const was = a.up;
+      const up = asks ? 0.05 : a.ops[0]?.in && a.state === "rack" ? 0.1 : 0; const was = a.up;
       if (a.state === "rack") a.up = lerp(a.up, up, 1 - Math.exp(-10 * dt)); if (Math.abs(a.up - was) > 0.0005) moving = true;
       card.flag.visible = !!card.task.question && a.state !== "in" && a.state !== "down";
       if (a.state !== "rack" && a.state !== "in" || (a.state === "in" && a.t < 0.3)) moving = true;

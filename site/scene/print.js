@@ -26,7 +26,7 @@ export function stamp(x, word, cx, cy, size, turn = -0.1, color = RED, seed = 3)
   m.translate(c.width / 2, c.height / 2); m.strokeStyle = m.fillStyle = color; m.lineWidth = size * 0.12; m.strokeRect(-w / 2 + 5, -h / 2 + 5, w - 10, h - 10);
   font(m, 900, size); space(m, `${size * 0.06}px`); m.textAlign = "center"; m.textBaseline = "middle"; m.fillText(word, size * 0.03, size * 0.05);
   m.globalCompositeOperation = "destination-out"; for (let i = 0; i < 170; i++) { m.globalAlpha = 0.2 + r() * 0.6; m.beginPath(); m.arc((r() - 0.5) * w, (r() - 0.5) * h, r() * size * 0.055, 0, 7); m.fill(); }
-  x.save(); x.translate(cx, cy); x.rotate(turn); x.globalAlpha = 0.92; x.globalCompositeOperation = "multiply"; x.drawImage(c, -c.width / 2, -c.height / 2); x.restore();
+  x.save(); x.translate(cx, cy); x.rotate(turn); x.globalAlpha = 0.94; x.drawImage(c, -c.width / 2, -c.height / 2); x.restore();
 }
 
 function wrap(x, text, width) {
@@ -72,7 +72,7 @@ export function drawForm(c, { time = "" } = {}) {
   x.save(); x.beginPath(); x.moveTo(0, 0); x.lineTo(w - 124, 0); x.lineTo(w, 124); x.lineTo(w, h); x.lineTo(0, h); x.closePath(); x.clip(); paper(x, w, h, { seed: 12, n: 1500 });
   x.textBaseline = "alphabetic"; x.fillStyle = INK; font(x, 900, 178); space(x, "-6px"); x.fillText("Tidy the", P - 8, 188); x.fillText("inbox", P - 8, 350); space(x, "0px");
   x.fillRect(P, 402, w - P * 2, 8);
-  const row = (y, name, value, tall = 1) => { font(x, 700, 27); x.fillStyle = "#7a5a34"; x.fillText(name.toUpperCase(), P, y); font(x, 600, 47); x.fillStyle = INK; value.split("|").forEach((l, i) => x.fillText(l, 330, y + i * 58)); x.fillStyle = "rgba(122,90,52,.5)"; x.fillRect(P, y + 26 + (tall - 1) * 58, w - P * 2, 3); };
+  const row = (y, name, value, tall = 1) => { font(x, 700, 27); x.fillStyle = "#7a5a34"; x.fillText(name.toUpperCase(), P, y); font(x, 600, 44); x.fillStyle = INK; value.split("|").forEach((l, i) => x.fillText(l, 330, y + i * 58)); x.fillStyle = "rgba(122,90,52,.5)"; x.fillRect(P, y + 26 + (tall - 1) * 58, w - P * 2, 3); };
   row(478, "What to do", "Archive what is done. List what|needs me. Ask before you delete.", 2);
   row(624, "Agent", "claude"); row(712, "Folder", "inbox"); row(800, "Tools", "mail, and nothing else"); row(888, "When", "Every hour, 09:00–18:00");
   row(976, "Time limit", "30 min"); row(1064, "Still going?", "Skip this one"); row(1152, "Missed it?", "Run once when back"); row(1240, "Tell me", "Only if something changed");

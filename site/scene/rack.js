@@ -1,6 +1,6 @@
 // The rack beside the clock and the time cards that live in it.
 import { Group, MeshStandardMaterial, Path, Plane, Shape, Vector3 } from "../vendor/three.js";
-import { CARD, INK, add, box, brass, canvas2d, flat, matte, rounded, sheet, slab, solid, steel, texture } from "./kit.js";
+import { CARD, INK, SANS, add, box, brass, canvas2d, flat, matte, rounded, sheet, slab, solid, steel, texture } from "./kit.js";
 import { FACE, drawCard, drawPlate } from "./print.js";
 import { CARD_SIZE, RACK, SHOWS } from "./places.js";
 
@@ -16,8 +16,9 @@ export class Card {
     const more = clip ? { clippingPlanes: clip, clipShadows: true } : {};
     add(this.g, solid(outline(), 0.024, 0.004, 4), matte("#d9c69d", more), 0, 0, -0.012);
     add(this.g, flat(outline(), [-W / 2, -H / 2, W, H], 4), new MeshStandardMaterial({ map: this.map, roughness: 0.92, ...more }), 0, 0, 0.0135, false);
-    // the flag that stands up while a question is open
-    this.flag = add(this.g, slab(0.5, 0.34, 0.02, 0.03, 0.005), matte("#ffc24b"), 0.32, H / 2, -0.03); this.flag.visible = false;
+    // the amber slip that sticks to the card while its question is open
+    const slip = canvas2d(96, 96), x = slip.getContext("2d"); x.fillStyle = "#ffc24b"; x.fillRect(0, 0, 96, 96); x.fillStyle = INK; x.font = `900 78px ${SANS}`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("?", 48, 53);
+    this.flag = add(this.g, sheet(W * 0.2, W * 0.2), new MeshStandardMaterial({ map: texture(slip), roughness: 0.9, ...more }), W * 0.35, H / 2 - H * 0.2, 0.034); this.flag.rotation.set(-0.06, 0, -0.07); this.flag.visible = false;
     this.print();
   }
   print() { const t = this.task.title; drawCard(this.canvas, { title: t.replace(/ (?=\S+$)/, "|"), no: this.no, lines: this.lines, big: this.big }); this.map.needsUpdate = true; }

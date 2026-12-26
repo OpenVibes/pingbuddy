@@ -44,7 +44,7 @@ startStack($(".stack"), calm);
 
 // ------------------------------------------------------------------ the clock on the first screen
 const said = $(".said"), ask = $(".ask"), dialText = (m) => `${dayOf(m)} ${hhmm(m)}`;
-let story = null, target = 537, busyUntil = 0, stillLoop = 0;
+let story = null, target = 537, busyUntil = 0, stillLoop = 0, handled = false, quietUntil = 0;
 const HOW = { schedule: "", "catch-up": "Catching up: ", retry: "Second try: ", reply: "Your answer: ", webhook: "", "by hand": "By hand: " };
 const line = (time, text) => { const t = document.createElement("time"), s = document.createElement("span"); t.textContent = hhmm(time); s.append(t, text); said.replaceChildren(s); };
 const SAY = {
@@ -58,7 +58,7 @@ const SAY = {
   },
   skipped: (r) => `“${r.task.title}” is still at work, so this one is skipped.`,
 };
-const clock = new TimeClock((what, run) => { story?.scene.punch.hear(what, run); const text = SAY[what](run); if (text && !hush) line(clock.now, text); if (what === "finished") showAsk(); });
+const clock = new TimeClock((what, run) => { story?.scene.punch.hear(what, run); const text = SAY[what](run); const loud = run.notify || ["timeout", "failed", "needs_you"].includes(run.status); if (text && !hush && (loud || performance.now() > quietUntil)) { line(clock.now, text); if (loud) quietUntil = performance.now() + 2600; } if (what === "finished") showAsk(); });
 let hush = false;
 const START = "First cards go in at nine.";
 
@@ -69,7 +69,7 @@ function showAsk() {
 }
 
 /** Time moves only forward. The hands follow at once in 3D; without it the words do. */
-function forward(min) { target += min; busyUntil = performance.now() + 2600; go(); }
+function forward(min, byHand = false) { handled = byHand; target += min; busyUntil = performance.now() + 2600; go(); }
 function go() {
   story?.scene.wake(); if (story || stillLoop) return;
   stillLoop = setInterval(() => { step(0.06); if (target <= clock.now) { clearInterval(stillLoop); stillLoop = 0; } }, 60);
@@ -77,7 +77,8 @@ function go() {
 /** Called before each picture: lets the simulation run up to where the hands have been turned. */
 function step(dt) {
   const gap = target - clock.now; if (gap <= 0) return false;
-  clock.advance(Math.min(target, clock.now + Math.max(dt * 26, gap * (1 - Math.exp(-3.2 * dt)))));
+  const rate = handled ? Math.min(400, Math.max(10, gap * 8)) : Math.min(90, Math.max(7, gap * 0.8));      // your own hand is quick; the button takes its time, so you see each card
+  clock.advance(Math.min(target, clock.now + dt * rate));
   if (!clock.power) line(clock.now, "Dark. Cards fall due, and nobody takes them.");
   dial.setAttribute("aria-valuenow", String(Math.floor(clock.now % DAY))); dial.setAttribute("aria-valuetext", dialText(clock.now)); return true;
 }
@@ -101,12 +102,12 @@ const dial = $(".dial"); {
   dial.addEventListener("pointerdown", (e) => { held = { id: e.pointerId, a: angle(e), owed: 0 }; dial.setPointerCapture(e.pointerId); dial.classList.add("held"); });
   dial.addEventListener("pointermove", (e) => {
     if (held?.id !== e.pointerId) return; const a = angle(e), d = Math.atan2(Math.sin(a - held.a), Math.cos(a - held.a)); held.a = a; held.owed += (d / (Math.PI * 2)) * 60;
-    if (held.owed > 0) { forward(held.owed); held.owed = 0; } else held.owed = Math.max(-6, held.owed);        // pulling back does nothing: time doesn't
+    if (held.owed > 0) { forward(held.owed, true); held.owed = 0; } else held.owed = Math.max(-6, held.owed);        // pulling back does nothing: time doesn't
   });
   for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) dial.addEventListener(end, () => { held = null; dial.classList.remove("held"); });
-  dial.addEventListener("keydown", (e) => { const m = { ArrowRight: 5, ArrowUp: 5, PageUp: 60 }[e.key]; if (m) { e.preventDefault(); forward(m); } });
+  dial.addEventListener("keydown", (e) => { const m = { ArrowRight: 5, ArrowUp: 5, PageUp: 60 }[e.key]; if (m) { e.preventDefault(); forward(m, true); } });
   // the wheel turns the hands only after you have taken hold of the dial, and only while you are on it
-  dial.addEventListener("wheel", (e) => { if (document.activeElement !== dial) return; e.preventDefault(); if (e.deltaY > 0) forward(Math.min(20, e.deltaY * 0.12)); }, { passive: false });
+  dial.addEventListener("wheel", (e) => { if (document.activeElement !== dial) return; e.preventDefault(); if (e.deltaY > 0) forward(Math.min(20, e.deltaY * 0.12), true); }, { passive: false });
   dial.addEventListener("pointerleave", () => { if (!held && dial.matches(":focus:not(:focus-visible)")) dial.blur(); });
 }
 line(clock.now, START);
