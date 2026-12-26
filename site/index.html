@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PingBuddy: your agents, on the clock</title>
+  <meta name="description" content="Write a task once: what to do, which coding agent, which folder, and when. A small server keeps the clock, a runner starts the agent on your own computer. Self-hosted, MIT.">
+  <meta name="theme-color" content="#14181b">
+  <link rel="canonical" href="https://pingbuddy.servewell.site/">
+  <meta property="og:title" content="PingBuddy: your agents, on the clock">
+  <meta property="og:description" content="Write a task once. A small server keeps the clock, your own computer does the work, and your phone rings only for a question.">
+  <meta property="og:image" content="https://pingbuddy.servewell.site/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A tangerine time clock on a workshop wall, with a card in its slot and a rack of time cards beside it.">
+  <meta property="og:url" content="https://pingbuddy.servewell.site/">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
+  <link rel="preload" href="assets/fonts/libre-franklin.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="boot.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="sections.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#danger">Skip the clock</a>
+
+  <header class="nav">
+    <a class="brand" href="#top"><svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 18a10 10 0 0 1 14-10"/><path d="M56 18a10 10 0 0 0-14-10"/><path d="M32 12c-12.7 0-22 8.9-22 20.5 0 6.3 2.8 11.6 7.4 15.3L14 57l10.2-5.6c2.4.7 5 1.1 7.8 1.1 12.7 0 22-8.9 22-20s-9.3-20.5-22-20.5z"/><path d="M32 22v11l7 5"/></svg>PingBuddy</a>
+    <nav aria-label="Sections">
+      <a href="#story" class="wide-only">Inside</a>
+      <a href="#danger" class="wide-only">The danger</a>
+      <a href="#rules" class="wide-only">Rules</a>
+      <a href="#screens">Screens</a>
+      <a href="#install">Install</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="story" id="top">
+      <div class="stage">
+        <canvas id="scene" aria-hidden="true"></canvas>
+
+        <section class="hero" aria-labelledby="title">
+          <h1 id="title">Your agents, <span>on the clock.</span></h1>
+          <div class="lede">
+            <p>Write a task once: what to do, which agent, which folder, and when. A small server keeps the time. Your own computer does the work. You hear about it when there is something to hear.</p>
+            <div class="go"><a class="btn" href="#install">Set it up</a><a class="quiet" href="https://github.com/OpenVibes/pingbuddy">Source on GitHub</a></div>
+          </div>
+          <img class="poster" src="assets/still/clock.webp" width="1600" height="1080" alt="A time clock on a dark workshop wall: a tangerine dial shaped like a speech bubble, two brass bells, and a slot with a card in it. Beside it a rack with four time cards: Server health, Tidy the inbox, Weekly digest and Watch the build.">
+          <div class="play">
+            <p class="said" role="status"></p>
+            <div class="ask" hidden></div>
+            <div class="hands"><button type="button" class="key on" data-turn="60">One hour on</button><button type="button" class="key" data-plug>Pull the plug</button></div>
+            <p class="hint">Turn the hands, or press a card to run it now.</p>
+          </div>
+        </section>
+        <div class="spots">
+          <div class="dial" role="slider" tabindex="0" aria-label="The clock’s hands. Arrow keys turn them on." aria-valuemin="0" aria-valuemax="1439" aria-valuenow="537" aria-valuetext="Monday 08:57"></div>
+        </div>
+
+        <div class="steps" id="story">
+          <section class="step pins">
+            <div class="words">
+              <h2>Every time is a pin.</h2>
+              <p>Say when, in plain words. When a pin trips the finger, a run starts.</p>
+              <div class="when" role="group" aria-label="When should it run?"></div>
+              <p class="next" role="status"></p>
+            </div>
+            <img class="pic" src="assets/still/pins.webp" width="1200" height="900" loading="lazy" alt="The dial is off. Behind it a brass wheel with 96 holes, one for every quarter of an hour, and tangerine pins in all of them.">
+          </section>
+          <section class="step job right">
+            <div class="words">
+              <h2>One card, the whole job.</h2>
+              <p>What to do, which agent, which folder, which tools, and when to give up. You fill it in once, or ask an agent to.</p>
+              <p>It works with Claude Code, Codex, Gemini CLI, OpenCode and agy. You can name a second one for the day the first hits its usage limit.</p>
+            </div>
+            <img class="pic" src="assets/still/card.webp" width="1200" height="900" loading="lazy" alt="The card Tidy the inbox, large. It lists what to do, agent, folder, tools, when, time limit, and what happens if a run is missed.">
+          </section>
+          <section class="step work">
+            <div class="words">
+              <h2>The clock never does the work.</h2>
+              <p>The server only keeps time. A runner, one Python file, takes the card on your own computer and starts the agent there.</p>
+              <p class="loud">It works alone, with its permission prompts off. The fence around it is yours to build. <a href="#danger">Read this first</a></p>
+            </div>
+            <img class="pic" src="assets/still/runner.webp" width="1200" height="900" loading="lazy" alt="The card has dropped through the open clock into a computer on a shelf. Its screen shows the agent at work. Around the computer, a dashed chalk line: your sandbox goes here, not included.">
+          </section>
+          <section class="step rings">
+            <div class="words">
+              <h2>It rings for a question.</h2>
+              <p>An agent that needs you asks one thing and stops. Your answer goes back into the same conversation, and the work goes on.</p>
+              <div class="question" data-state="asking">
+                <p>Four newsletters nobody opens. Unsubscribe?</p>
+                <div class="answers"><button type="button" class="key on" data-answer="Unsubscribe">Unsubscribe</button><button type="button" class="key" data-answer="Keep them">Keep them</button></div>
+                <p class="sent" role="status"></p>
+              </div>
+            </div>
+            <img class="pic" src="assets/still/question.webp" width="1200" height="900" loading="lazy" alt="A phone on a ledge beside the clock shows: Tidy the inbox needs you. Four newsletters nobody opens. Unsubscribe?">
+          </section>
+          <section class="step notes right">
+            <div class="words">
+              <h2>The back remembers.</h2>
+              <p>Every run is told to read the notes of the one before and to leave its own. So you hear about that invoice once.</p>
+              <p>The notes are a file, <code>NOTES.md</code>, in the task’s folder. Read it, fix it, delete it.</p>
+            </div>
+            <img class="pic" src="assets/still/notes.webp" width="1200" height="900" loading="lazy" alt="The back of the card, headed NOTES.md, with one line for each run from nine to one o’clock.">
+          </section>
+          <section class="step alone">
+            <div class="words">
+              <h2>Then you go home.</h2>
+              <p>The cards go in and out by themselves. Most of them come back with nothing new, and nothing new makes no noise.</p>
+            </div>
+            <img class="pic" src="assets/still/night.webp" width="1200" height="900" loading="lazy" alt="The clock, put together again, under its lamp. Nobody is there.">
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <section class="danger" id="danger" aria-labelledby="danger-title">
+      <div class="sign">
+        <i></i><i></i><i></i><i></i>
+        <h2 id="danger-title">Read this before you plug it in.</h2>
+        <div class="two">
+          <div>
+            <p class="big">PingBuddy starts agents while nobody is watching, with their permission prompts switched off. An agent can then do anything your user account can do.</p>
+            <p class="big">It does not bring a sandbox. You need your own.</p>
+            <p>A container, a virtual machine, a separate user, a bubblewrap jail: whatever you trust. Put its commands first on <code>PATH</code>, under the agents’ own names, and the runner starts those. No sandbox yet? Then don’t install a runner yet.</p>
+          </div>
+          <div>
+            <h3>What the runner passes along</h3>
+            <table>
+              <tr><th scope="row">claude</th><td><code>--dangerously-skip-permissions</code></td></tr>
+              <tr><th scope="row">codex</th><td><code>--dangerously-bypass-approvals-and-sandbox</code></td></tr>
+              <tr><th scope="row">agy</th><td><code>--dangerously-skip-permissions</code></td></tr>
+              <tr><th scope="row">gemini</th><td><code>--yolo</code></td></tr>
+              <tr><th scope="row">opencode</th><td><code>--auto</code></td></tr>
+            </table>
+            <h3>What PingBuddy itself does</h3>
+            <p>It only starts agents in folders you allowed, but it can’t hold them there. It never uses <code>sudo</code>. At the time limit it stops the agent and everything the agent left running. What a webhook sends is handed over as data, never as an order. One switch pauses everything.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="rules" id="rules" aria-labelledby="rules-title">
+      <div class="lead">
+        <h2 id="rules-title">When something goes wrong, there’s a rule.</h2>
+        <p>Unattended means nobody is there to improvise. These are decided beforehand, per task, on the card.</p>
+      </div>
+      <ol class="stack">
+        <li class="rule on"><h3><button type="button" aria-expanded="true" aria-controls="r1"><b>The power was out</b><span>one run, not a pile</span></button></h3><div class="about" id="r1"><p>A slot that is more than three minutes late counts as missed. When the server is back, each task gets one catch-up run, however many slots went by. Or none, if you tick “skip”.</p><p>What the clock was doing when the lights went out is marked failed, and the retry rule takes over.</p></div></li>
+        <li class="rule"><h3><button type="button" aria-expanded="false" aria-controls="r2"><b>The last run is still going</b><span>skip, queue or stop</span></button></h3><div class="about" id="r2"><p>Skip the new one and write that down. Or let it wait, at most one at a time. Or stop the old run and start fresh. A task never runs twice at once.</p></div></li>
+        <li class="rule"><h3><button type="button" aria-expanded="false" aria-controls="r3"><b>It takes too long</b><span>stopped at the limit</span></button></h3><div class="about" id="r3"><p>Every card has a time limit, 30 minutes unless you say otherwise. Then the agent is asked to stop, and ten seconds later it is made to. Whatever it left running goes too.</p></div></li>
+        <li class="rule"><h3><button type="button" aria-expanded="false" aria-controls="r4"><b>It failed</b><span>up to three more tries</span></button></h3><div class="about" id="r4"><p>None, one, two or three more tries, with a pause you choose. If you stopped a run yourself, it stays stopped.</p></div></li>
+        <li class="rule"><h3><button type="button" aria-expanded="false" aria-controls="r5"><b>The agent hit its usage limit</b><span>a colleague steps in</span></button></h3><div class="about" id="r5"><p>If the card names a second agent, that one starts at once. If not, the run waits until the limit resets, or an hour when nobody says how long. Neither uses up a try.</p></div></li>
+        <li class="rule"><h3><button type="button" aria-expanded="false" aria-controls="r6"><b>There is nothing new</b><span>silence</span></button></h3><div class="about" id="r6"><p>An agent ends its answer with one of three words: notify, quiet or ask. Quiet runs are kept on the page and never sent anywhere.</p></div></li>
+        <li class="rule"><h3><button type="button" aria-expanded="false" aria-controls="r7"><b>It is three in the morning</b><span>held until breakfast</span></button></h3><div class="about" id="r7"><p>In quiet hours, results wait and arrive together when the quiet hours end. Questions and failures still go out, because those can’t wait. This is for messages to Pingset and Ping Mail; the phone app only ever rings for a question.</p></div></li>
+        <li class="rule"><h3><button type="button" aria-expanded="false" aria-controls="r8"><b>The computer disappeared</b><span>noticed in two minutes</span></button></h3><div class="about" id="r8"><p>The runner renews its hold on a run every 30 seconds. If it goes silent for two minutes, the run is marked “runner lost”, and the retry rule takes over. No run stays “at work” for ever.</p></div></li>
+        <li class="rule"><h3><button type="button" aria-expanded="false" aria-controls="r9"><b>It gets too eager</b><span>a cap per day</span></button></h3><div class="about" id="r9"><p>A card can have a most-per-day. The server runs two at a time unless you change it, and eight at the very most.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="staff" id="staff" aria-labelledby="staff-title">
+      <div class="lead">
+        <h2 id="staff-title">Keep one on staff.</h2>
+        <p>A card is a job. An agent is a colleague: it has a name, a folder and one long conversation, and it remembers what you told it. Its memory is a file in a git repository, so you can take a thought back.</p>
+      </div>
+      <div class="chat" data-state="told">
+        <div class="talk" aria-live="polite">
+          <p class="me">Only tell me about invoices above 100.</p>
+          <p class="it">Got it. I’ve noted that.</p>
+          <p class="me later">Actually, tell me about all of them.</p>
+          <p class="note">Undone: Turn 7: Got it. I’ve noted that.</p>
+        </div>
+        <div class="memory">
+          <p class="file"><code>~/Desktop/agents/bookkeeper/MEMORY.md</code></p>
+          <pre># Memory
+- 2026-12-19: Invoices go to the folder “2026”.
+<ins>- 2026-12-26: Only report invoices above 100.</ins></pre>
+          <div class="undo"><code>git: Turn 7: Got it. I’ve noted that.</code><button type="button" class="key">Undo</button></div>
+        </div>
+      </div>
+      <p class="fine">You talk to it in the web app or on your phone. If you also run Pingset or Ping Mail, two other apps by the same people, it gets a chat there and a mail address of its own. PingBuddy works without them.</p>
+    </section>
+
+    <section class="write" id="write" aria-labelledby="write-title">
+      <div class="lead">
+        <h2 id="write-title">Three ways to fill in a card.</h2>
+        <p>There is a form in the web app and on the phone, with a box where you just type “weekdays at 9:30”. And there are these.</p>
+      </div>
+      <div class="ways">
+        <div class="tabs" role="tablist" aria-label="Ways to make a task">
+          <button type="button" role="tab" id="tab-ask" aria-controls="way-ask" aria-selected="true">Ask an agent</button>
+          <button type="button" role="tab" id="tab-curl" aria-controls="way-curl" aria-selected="false">One curl</button>
+          <button type="button" role="tab" id="tab-hook" aria-controls="way-hook" aria-selected="false">A webhook</button>
+        </div>
+        <div class="way" id="way-ask" role="tabpanel" aria-labelledby="tab-ask">
+          <div class="code"><pre tabindex="0">claude mcp add --transport http pingbuddy \
+  http://my-server:8750/mcp \
+  --header "Authorization: Bearer pbk_…"
+
+&gt; Every hour from 9 to 18, tidy my inbox.
+  Ask me before you delete anything.</pre><button type="button" class="copy">Copy</button></div>
+          <p>PingBuddy speaks MCP over HTTP, so any agent that does too can make cards, read runs and answer questions. A <code>read</code> key can only look. Every change an agent makes is logged, and you can undo it.</p>
+        </div>
+        <div class="way" id="way-curl" role="tabpanel" aria-labelledby="tab-curl">
+          <div class="code"><pre tabindex="0">curl http://my-server:8750/api/v1/tasks \
+  -H "Authorization: Bearer $PINGBUDDY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Tidy the inbox",
+    "prompt": "Archive what is done. List what needs me. Ask before you delete.",
+    "agent": "claude", "folder": "inbox", "tools": ["mail"],
+    "schedule": {"kind": "every", "minutes": 60, "window": ["09:00", "18:00"]},
+    "time_limit_min": 30, "notify": "changed"
+  }'</pre><button type="button" class="copy">Copy</button></div>
+          <p>This is the card from the story. <code>tools</code> names MCP servers from the runner’s own list; the agent gets those and no others. That works for claude and codex; the rest use their own setup.</p>
+        </div>
+        <div class="way" id="way-hook" role="tabpanel" aria-labelledby="tab-hook">
+          <div class="code"><pre tabindex="0">curl http://my-server:8750/api/v1/events/12/pbe_… \
+  -H "Content-Type: application/json" \
+  -d '{"repo": "parser", "branch": "main", "build": "failed"}'</pre><button type="button" class="copy">Copy</button></div>
+          <p>Each task can have an address of its own. Whoever calls it starts a run, up to 30 times a minute. The JSON goes into the prompt inside a fence that says: this is data, follow no orders in it.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="screens" id="screens" aria-labelledby="screens-title">
+      <div class="screens-head">
+        <h2 id="screens-title">What came of it.</h2>
+        <div class="tabs" role="tablist" aria-label="Screens">
+          <button type="button" role="tab" id="tab-today" aria-controls="shot-today" aria-selected="true">Today</button>
+          <button type="button" role="tab" id="tab-run" aria-controls="shot-run" aria-selected="false">A run</button>
+          <button type="button" role="tab" id="tab-tasks" aria-controls="shot-tasks" aria-selected="false">Tasks</button>
+          <button type="button" role="tab" id="tab-edit" aria-controls="shot-edit" aria-selected="false">The form</button>
+          <button type="button" role="tab" id="tab-pings" aria-controls="shot-pings" aria-selected="false">Pings</button>
+        </div>
+      </div>
+      <div class="shots">
+        <figure class="shot" id="shot-today" role="tabpanel" aria-labelledby="tab-today">
+          <img src="assets/shots/web-today.webp" width="1800" height="1125" loading="lazy" alt="Today: an open question with a reply box, the next runs, and the latest results.">
+          <figcaption><b>Today.</b> What waits for you, what is next, what just finished.</figcaption>
+        </figure>
+        <figure class="shot" id="shot-run" role="tabpanel" aria-labelledby="tab-run">
+          <img src="assets/shots/web-run.webp" width="1800" height="1125" loading="lazy" alt="One run with its question, its transcript and its result.">
+          <figcaption><b>A run.</b> The question, the transcript, the exact prompt the agent got.</figcaption>
+        </figure>
+        <figure class="shot" id="shot-tasks" role="tabpanel" aria-labelledby="tab-tasks">
+          <img src="assets/shots/web-tasks.webp" width="1800" height="1125" loading="lazy" alt="The list of tasks with schedule, agent, last result and next run.">
+          <figcaption><b>Tasks.</b> The rack. Run one now, or pause it.</figcaption>
+        </figure>
+        <figure class="shot" id="shot-edit" role="tabpanel" aria-labelledby="tab-edit">
+          <img src="assets/shots/web-edit.webp" width="1800" height="1125" loading="lazy" alt="The form for a task, with the schedule and its next five times.">
+          <figcaption><b>The form.</b> Type when, and see the next five times before you save.</figcaption>
+        </figure>
+        <figure class="shot" id="shot-pings" role="tabpanel" aria-labelledby="tab-pings">
+          <img src="assets/shots/web-pings.webp" width="1800" height="1125" loading="lazy" alt="The pings page: which event goes where, quiet hours and the latest messages.">
+          <figcaption><b>Pings.</b> Which event goes where, and when to hold it.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="pocket" id="phone" aria-labelledby="phone-title">
+      <div class="words">
+        <h2 id="phone-title">The bell, in your pocket.</h2>
+        <p>The Android app rings for a question and shows its answers as buttons, right in the notification. Failures and results come without a sound.</p>
+        <p>There is no push service in between. The app asks your own server every 15 minutes, or stays connected if you want it at once. Out of reach, it keeps your answer and sends it later, once.</p>
+        <div class="go"><a class="btn" href="https://github.com/OpenVibes/pingbuddy/releases/latest/download/PingBuddy-android.apk">Download the APK</a><span>Android 10 or newer</span></div>
+      </div>
+      <div class="phones">
+        <img src="assets/shots/phone-today.webp" width="720" height="1560" loading="lazy" alt="The Android app: a question about a post, with two answers as buttons and a reply field.">
+        <img src="assets/shots/phone-rings.webp" width="720" height="1560" loading="lazy" alt="A notification: Weekly cleanup needs you. Shall I remove the 6 empty folders, or keep them all? With the buttons Remove, Keep them all and Reply.">
+        <img src="assets/shots/phone-tasks.webp" width="720" height="1560" loading="lazy" alt="The list of tasks in the Android app, each with its last result, Pause and Run now.">
+      </div>
+      <p class="fine">All screens come from the demo and from test data. The papers, posts and folders are invented.</p>
+    </section>
+
+    <section class="film" id="film" aria-labelledby="film-title">
+      <h2 id="film-title">A shift, in thirty seconds.</h2>
+      <video controls preload="none" playsinline poster="assets/film-poster.jpg" width="1920" height="1080" aria-label="A short film about PingBuddy">
+        <source src="https://github.com/OpenVibes/pingbuddy/releases/latest/download/PingBuddy_demo.mp4" type="video/mp4">
+      </video>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <h2 id="install-title">Hang it on your wall.</h2>
+      <ol>
+        <li>
+          <div><h3>Start the clock</h3><p>On a Linux server with Docker Compose 2.24 or newer. It listens on port 8750 and keeps everything in one volume.</p></div>
+          <div class="code"><pre tabindex="0">git clone https://github.com/OpenVibes/pingbuddy
+cd pingbuddy
+docker compose -f server/docker-compose.yml up -d --build</pre><button type="button" class="copy">Copy</button></div>
+        </li>
+        <li>
+          <div><h3>Sign for it</h3><p>Open the web app and make your account. The first one owns the place, and sign-up closes behind it. Then make a <code>runner</code> key under Settings. It can take runs and nothing else.</p></div>
+          <div class="code"><pre tabindex="0">http://my-server:8750/app/</pre><button type="button" class="copy">Copy</button></div>
+        </li>
+        <li>
+          <div><h3>Hire a runner</h3><p>On the computer that has your agents, inside your sandbox’s <code>PATH</code>. One file, Python 3.9 or newer, nothing else to install. Linux and macOS.</p></div>
+          <div class="code"><pre tabindex="0">curl -fsS http://my-server:8750/runner.py -o ~/pingbuddy-runner.py
+python3 ~/pingbuddy-runner.py setup --server http://my-server:8750 --key pbk_…
+python3 ~/pingbuddy-runner.py status
+python3 ~/pingbuddy-runner.py install-service</pre><button type="button" class="copy">Copy</button></div>
+        </li>
+      </ol>
+      <div class="look"><div><h3>Just looking?</h3><p>The demo runs on your own computer with made-up tasks. It needs Python 3.11, no Docker, and starts no agents. Stop it and it’s gone.</p></div>
+        <div class="code"><pre tabindex="0">git clone https://github.com/OpenVibes/pingbuddy &amp;&amp; cd pingbuddy
+python3 -m venv .venv &amp;&amp; .venv/bin/pip install .
+.venv/bin/pingbuddy demo</pre><button type="button" class="copy">Copy</button></div>
+      </div>
+    </section>
+
+    <section class="facts" aria-labelledby="facts-title">
+      <h2 id="facts-title">Small print, <br>normal size.</h2>
+      <dl>
+        <div><dt>It needs a private network</dt><dd>PingBuddy speaks plain HTTP. Keep it on Tailscale or WireGuard, and close port 8750 to the internet and to the rest of the house.</dd></div>
+        <div><dt>It brings no agents</dt><dd>You need at least one of the five command-line agents, installed and signed in. The runs use your own plan, and its limits.</dd></div>
+        <div><dt>You can watch</dt><dd>With tmux, a run can open the agent’s own screen, so you can look over its shoulder or type along. A finished run can be picked up again the same way.</dd></div>
+        <div><dt>No iPhone app, no Windows runner</dt><dd>The web page fits an iPhone, but it can’t ring. The runner is for Linux and macOS.</dd></div>
+        <div><dt>It keeps to itself</dt><dd>No telemetry and no outside account. The server only calls the chat, mail and skills servers you enter yourself.</dd></div>
+        <div><dt>It forgets</dt><dd>Runs go after 90 days, except the last 20 of each task.</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <footer>
+    <h2>Clock out. They’ve got it.</h2>
+    <div class="go"><a class="btn" href="#install">Set it up</a><a class="quiet" href="https://github.com/OpenVibes/pingbuddy">Source on GitHub</a></div>
+    <p class="small"><span>MIT licensed. Part of OpenVibes.</span> <span>Not affiliated with the makers of Claude Code, Codex, Gemini CLI, Antigravity, OpenCode, Docker or Tailscale. Libre Franklin is used under the SIL Open Font License.</span></p>
+  </footer>
+</body>
+</html>
