@@ -157,9 +157,9 @@ export function drawScreen(c, lines, shown) {
 }
 
 /** The phone: dark until something is asked. */
-export function drawPhone(c, { question = "", answers = [], sent = "", time = "" }) {
+export function drawPhone(c, { question = "", answers = [], sent = "", time = "", day = "" }) {
   const x = c.getContext("2d"), w = c.width, h = c.height, S = w / 520; x.fillStyle = "#0b0908"; x.fillRect(0, 0, w, h); if (!question) return;
-  x.textAlign = "center"; x.fillStyle = CREAM; font(x, 700, 104 * S); x.fillText(time, w / 2, 210 * S); font(x, 500, 28 * S); x.fillStyle = "#9c948c"; x.fillText("Monday", w / 2, 256 * S); x.textAlign = "left";
+  x.textAlign = "center"; x.fillStyle = CREAM; font(x, 700, 104 * S); x.fillText(time, w / 2, 210 * S); font(x, 500, 28 * S); x.fillStyle = "#9c948c"; x.fillText(day, w / 2, 256 * S); x.textAlign = "left";
   const y = 350 * S; x.fillStyle = "#f3eee9"; x.beginPath(); x.roundRect(24 * S, y, w - 48 * S, 372 * S, 34 * S); x.fill();
   x.fillStyle = "#b5530e"; font(x, 700, 26 * S); x.fillText("PingBuddy", 56 * S, y + 54 * S); x.fillStyle = "#6b5f55"; font(x, 500, 26 * S); x.textAlign = "right"; x.fillText("now", w - 56 * S, y + 54 * S); x.textAlign = "left";
   x.fillStyle = "#16110e"; font(x, 800, 35 * S); x.fillText("Tidy the inbox needs you", 56 * S, y + 108 * S, w - 112 * S); font(x, 500, 32 * S); wrap(x, question, w - 116 * S).forEach((l, i) => x.fillText(l, 56 * S, y + (156 + i * 42) * S));

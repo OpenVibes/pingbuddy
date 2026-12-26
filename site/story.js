@@ -35,12 +35,13 @@ export async function startStory({ clock, step, press, plug, lost }) {
   const put = (el, r) => { el.style.transform = `translate(${r.x.toFixed(1)}px, ${r.y.toFixed(1)}px)`; el.style.width = `${r.w.toFixed(1)}px`; el.style.height = `${r.h.toFixed(1)}px`; };
   let at = 0;
   scene.onFrame = (u) => {
-    if (gone) return; at = u;
+    if (gone) return; at = u; shade.style.opacity = Math.min(1, ramp(0.4, 0.8, u)).toFixed(3); shade.style.setProperty("--deep", (ramp(2.5, 2.8, u) * (1 - ramp(3.6, 3.85, u))).toFixed(3));
     show(hero, 1 - ramp(0.1, 0.45, u), `translateY(${(-u * 30).toFixed(2)}vh)`);
     steps.forEach((el, k) => { const [a, b, c, d] = WHEN[k], i = ramp(a, b, u), o = ramp(c, d, u), v = i * (1 - o); show(el, v, `translateY(${((1 - i) * 70 - o * 70).toFixed(1)}px)`); el.classList.toggle("here", v > 0.6); });
     const here = u < 0.12; spots.classList.toggle("here", here); if (here) { put(dial, scene.dialBox()); cards.forEach((b, k) => put(b, scene.cardBox(k))); put(plugSpot, scene.plugBox()); }
   };
 
+  const shade = $(".shade");
   const toU = (y) => ((y - top) / screenH) * (LENGTH / SCREENS);
   measure(); scene.setScroll(toU(scrollY), true);
   new ResizeObserver(() => { measure(); scene.setScroll(toU(scrollY)); }).observe(stage);

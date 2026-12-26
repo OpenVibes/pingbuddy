@@ -9,3 +9,5 @@ export const SOCKET = [4.55, -2.9];
 export const BOX = { x: 0.45, y: -6.55, w: 5.3, h: 2.7, d: 2.7 };                        // the computer that does the work, further down the wall
 export const PHONE = [-4.75, 1.55, 0.62];
 export const lamp = { from: [1.5, 6.9, 6.2], at: [1.5, 0.35, 0.6] };
+// where the lamp leans to at each stop of the story: [scroll, x, y, z]
+export const LEANS = [[0.2, 1.5, 0.35, 0.6], [1, 0.5, 0.7, 0.8], [2, 3.0, 0.2, 2.6], [3, 0.8, -4.6, 1.2], [4.05, -1.9, 0.6, 0.8], [5.1, 3.0, 0.2, 2.6], [6.05, 1.5, 0.35, 0.6]];

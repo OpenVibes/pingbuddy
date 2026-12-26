@@ -6,12 +6,19 @@ import { makeClock } from "./clock.js";
 import { Card, makeRack, pocket } from "./rack.js";
 import { makeRoom, reflections } from "./room.js";
 import { Punch } from "./punch.js";
-import { Tale } from "./tale.js";
+import { STORY, Tale } from "./tale.js";
 import { shots } from "./camera.js";
-import { dayOf } from "../sim.js";
-import { DIAL, RACK, SHOWS, SOCKET } from "./places.js";
+import { DAY, dayOf } from "../sim.js";
+import { DIAL, LEANS, RACK, SHOWS, SOCKET } from "./places.js";
 
 const FOV = 24;
+
+/** The hands only ever go forward: from the visitor's time to nine on the next morning, through the story's day, and on to the same time again. */
+function storyTime(u, now) {
+  if (u < 0.3) return [now, dayOf(now)]; const day = (Math.floor(now / DAY) + 1) * DAY; let back = now + DAY; if (back < day + STORY.last + 30) back += DAY;
+  const stops = [[0.3, now], [0.8, day + STORY.pins], [1.5, day + STORY.starts - 3], [2.86, day + STORY.starts], [4.0, day + STORY.asks], [4.75, day + STORY.asks + 2], [5.35, day + STORY.last], [5.62, day + STORY.last], [6.05, back]], i = stops.findLastIndex((s) => u >= s[0]), a = stops[i], b = stops[i + 1];
+  return b ? [lerp(a[1], b[1], ramp(a[0], b[0], u)), dayOf(u > 5.8 ? now : day)] : [now, dayOf(now)];
+}
 
 export function createScene({ canvas, clock }) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -19,7 +26,7 @@ export function createScene({ canvas, clock }) {
   const small = Math.min(screen.width, screen.height) < 700; let dpr = Math.min(devicePixelRatio || 1, small ? 1.75 : 2);
   const scene = new Scene(), camera = new PerspectiveCamera(FOV, 1, 0.1, 200); scene.environment = reflections(renderer); scene.environmentIntensity = 0.8;
 
-  const room = makeRoom(small), dev = makeClock(), rack = makeRack(clock.tasks), cards = clock.tasks.map((t, i) => new Card(t, i + 1, rack.clip)); scene.add(room.g, dev.g, rack.g, ...cards.map((c) => c.g));
+  const room = makeRoom(small, scene.environment), dev = makeClock(), rack = makeRack(clock.tasks), cards = clock.tasks.map((t, i) => new Card(t, i + 1, rack.clip)); scene.add(room.g, dev.g, rack.g, ...cards.map((c) => c.g));
   dev.setPins(() => false);
 
   const state = { call: 0, kick: 0, side: 0, bell: 0, plug: 0 };
@@ -36,9 +43,9 @@ export function createScene({ canvas, clock }) {
     let busy = before(dt); path.aim(camera, uS, view, ptr.sx, ptr.sy);
     if (punch.update(dt)) busy = true; const m = ramp(0.14, 0.5, uS) * (1 - ramp(5.98, 6.16, uS));                           // in the story, every card waits in the rack
     punch.actors.forEach((a, k) => { const c = a.card.g; pocket(k, 0, home, lean); c.position.lerpVectors(a.pos, home, m); if (m > 0 && m < 1) c.position.z += Math.sin(m * Math.PI) * 0.8 * clamp(a.pos.distanceTo(home)); c.rotation.set(lerp(a.rot.x, lean.x, m), a.rot.y * (1 - m), a.rot.z * (1 - m)); c.visible = k !== 1 || uS < 1.5 || uS > 5.98; if (m > 0.5) a.card.flag.visible = false; });
-    if (tale.update(uS, dt, now)) busy = true;
-    const want = clock.now; hand = Math.abs(want - hand) < 0.004 ? want : damp(hand, want, 16, dt); if (hand !== want) busy = true; const shift = clamp(uS - 0.5, 0, 1.4) * 40; dev.turn(hand + shift); if (uS > 0.3 && uS < 2) { if (dev.setPins(pins, dt)) busy = true; const at = (hand + shift) / 15, near = Math.round(at), d = Math.abs(at - near); trip = pins(((near % 96) + 96) % 96) ? 1 - ramp(0.02, 0.3, d) : 0; if (called) { trip = Math.max(0, Math.sin(now * 9)) * state.call; state.call = Math.max(0, state.call - dt / 1.4); if (state.call > 0) busy = true; } dev.finger.rotation.z = -trip * 0.24; }
-    dev.day(dayOf(hand).slice(0, 3).toUpperCase());
+    if (tale.update(uS, dt, now, dayOf(clock.now + DAY))) busy = true;
+    const want = clock.now; hand = Math.abs(want - hand) < 0.004 ? want : damp(hand, want, 16, dt); if (hand !== want) busy = true; const [shown, name] = storyTime(uS, hand); dev.turn(shown); if (uS > 0.3 && uS < 2) { if (dev.setPins(pins, dt)) busy = true; const at = shown / 15, near = Math.round(at), d = Math.abs(at - near); trip = pins(((near % 96) + 96) % 96) ? 1 - ramp(0.02, 0.3, d) : 0; if (called) { trip = Math.max(0, Math.sin(now * 9)) * state.call; state.call = Math.max(0, state.call - dt / 1.4); if (state.call > 0) busy = true; } dev.finger.rotation.z = -trip * 0.24; }
+    dev.day(name.slice(0, 3).toUpperCase()); const k0 = clamp(LEANS.findLastIndex((q) => uS >= q[0]), 0, LEANS.length - 2), [a0, a1] = [LEANS[k0], LEANS[k0 + 1]], f = ramp(a0[0], a1[0], uS); room.lower(ramp(5.55, 6.05, uS)); room.aim(lerp(a0[1], a1[1], f), lerp(a0[2], a1[2], f), lerp(a0[3], a1[3], f));
     const off = clock.power || m > 0.4 ? 0 : 1; if (state.plug !== off) { state.plug = clamp(state.plug + Math.sign(off - state.plug) * dt / (off ? 0.85 : 0.4)); busy = true; } room.pull(state.plug);
     if (room.glow(state.plug > 0.35 ? 0.07 : 1, dt, now)) busy = true;
     state.kick = Math.max(0, state.kick - dt * 5); const k = state.kick, j = Math.sin(k * 16) * k * k; dev.g.position.set(j * 0.012 * state.side, -Math.abs(j) * 0.03, 0); dev.g.rotation.z = j * 0.003 * state.side; if (k > 0) busy = true;

@@ -40,7 +40,7 @@ export function makeRack(tasks) {
   tasks.forEach((t, k) => {
     if (k) { const p = add(g, box(w - 0.12, 1.15, 0.03), iron); p.position.set(0, top - k * pitch - 0.62, z - 0.16); p.rotation.x = RACK.lean; }
     const y = top - 0.12 - k * pitch - SHOWS - 0.17; const lip = add(g, slab(w, 0.36, 0.05, 0.04, 0.015), steel({ color: "#6f675f", roughness: 0.62 }), 0, y, z + 0.13); lip.rotation.x = 0.02;
-    const c = canvas2d(840, 108); drawPlate(c, [[t.when, 0.64, 700, 0]], { ground: CARD, ink: INK, rule: false });
+    const c = canvas2d(840, 108); drawPlate(c, [[t.when, t.when.length > 20 ? 0.56 : 0.64, 700, 0]], { ground: CARD, ink: INK, rule: false });
     const frame = rounded(2.24, 0.29, 0.03); frame.holes.push(rounded(2.1, 0.2, 0.01, Path)); add(g, solid(frame, 0.03, 0.008, 4), brass(), 0, y, z + 0.18, false);
     add(g, sheet(2.12, 0.22, 0.005), new MeshStandardMaterial({ map: texture(c), roughness: 0.9 }), 0, y, z + 0.188, false);
   });

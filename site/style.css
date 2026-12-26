@@ -56,7 +56,7 @@ html:not(.js) .nav { position: absolute; }
 
 /* ---------- the story, standing still ---------- */
 .stage { position: relative; background: var(--wall); }
-#scene, .spots { display: none; }
+#scene, .spots, .shade { display: none; }
 .hero { padding: 96px var(--pad) 24px; }
 h1 { font-size: clamp(48px, 7.6vw, 150px); }
 h1 span { white-space: nowrap; }
@@ -102,6 +102,9 @@ html:not(.js) .question { min-height: 0; }
 .live :is(.poster, .pic) { display: none; }
 .live #scene { display: block; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 700ms; }
 .live.ready #scene { opacity: 1; }
+/* the lamp doesn't reach the top of the wall, so the words up there stay readable */
+.live .shade { display: block; position: absolute; inset: 0 0 auto; height: 96px; pointer-events: none; background: linear-gradient(rgba(9, 11, 14, .88), rgba(9, 11, 14, 0)); opacity: 0; }
+.live[data-layout="tall"] .shade::after { content: ""; position: absolute; inset: 0 0 auto; height: 47vh; opacity: var(--deep, 0); background: linear-gradient(rgba(9, 11, 14, .96) 78%, rgba(9, 11, 14, 0)); }
 .live .hero { position: absolute; inset: 0 0 auto; height: var(--screen); padding: 0; pointer-events: none; }
 .live .hero :is(a, button) { pointer-events: auto; }
 .live .hero { display: flex; flex-direction: column; justify-content: space-between; padding: clamp(84px, 14vh, 150px) 0 clamp(24px, 5vh, 52px) var(--pad); width: 40vw; }
@@ -139,7 +142,8 @@ html:not(.js) .question { min-height: 0; }
 .live[data-layout="tall"] .step h2 { font-size: clamp(34px, min(9.8vw, 5.4vh), 76px); margin-bottom: 12px; }
 .live[data-layout="tall"] .step p { font-size: clamp(16px, 2.3vw, 20px); line-height: 1.42; }
 .live[data-layout="tall"] .step p + p { margin-top: 8px; }
-.live[data-layout="tall"] .when { margin-top: 14px; }
+.live[data-layout="tall"] .when { margin-top: 14px; gap: 7px; }
+.live[data-layout="tall"] .when button { padding: 0 clamp(8px, 2.4vw, 14px); font-size: clamp(14px, 3.75vw, 17px); letter-spacing: -0.01em; }
 .live[data-layout="tall"] .step .next { margin-top: 10px; font-size: 15px; min-height: 4.4em; }
 .live[data-layout="tall"] .question { margin-top: 14px; min-height: 128px; padding: 14px 16px 18px; }
 .live[data-layout="tall"] .question p:first-child { font-size: 18px; }

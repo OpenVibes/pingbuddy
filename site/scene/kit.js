@@ -9,7 +9,7 @@ export const ramp = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t 
 export const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
 export function dice(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 
-export const TANGERINE = "#ff8a3d", DIALPAINT = "#f07c1a", GROUND = "#0e0c0b", CREAM = "#f3eee9", CARD = "#ecdcb9", INK = "#241c16", TEAL = "#0d7f70", RED = "#c22f2b", AMBER = "#ffc24b";
+export const TANGERINE = "#ff8a3d", DIALPAINT = "#e67a12", GROUND = "#0e0c0b", CREAM = "#f3eee9", CARD = "#ecdcb9", INK = "#241c16", TEAL = "#0d7f70", RED = "#c22f2b", AMBER = "#ffc24b";
 export const SANS = '"Libre Franklin", "Franklin Gothic Medium", Arial, sans-serif';
 
 export const canvas2d = (w, h) => { const c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h); return c; };
@@ -31,7 +31,7 @@ const map = (k) => (maps ??= { soft: wear(3, 0.55, 1, false), brushed: wear(8, 0
 
 /** Stove enamel: colour under a hard, glossy coat. */
 export const enamel = (color, more = {}) => new MeshPhysicalMaterial({ color, roughness: 0.55, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.3, clearcoatRoughnessMap: map("soft"), ...more });
-export const brass = (more = {}) => new MeshStandardMaterial({ color: "#c08a3e", metalness: 1, roughness: 0.46, roughnessMap: map("soft"), ...more });
+export const brass = (more = {}) => new MeshStandardMaterial({ color: "#d39a4c", metalness: 1, roughness: 0.44, roughnessMap: map("soft"), ...more });
 export const steel = (more = {}) => new MeshStandardMaterial({ color: "#8f8a84", metalness: 1, roughness: 0.5, roughnessMap: map("brushed"), ...more });
 export const matte = (color, more = {}) => new MeshStandardMaterial({ color, roughness: 0.86, metalness: 0, ...more });
 

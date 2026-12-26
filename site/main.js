@@ -113,8 +113,8 @@ line(clock.now, START);
 
 // ------------------------------------------------------------------ choices inside the story
 const WHEN = [
-  ["every 15 minutes", () => true, "Every 15 minutes", ["09:15", "09:30", "09:45", "10:00", "10:15"]],
-  ["every hour from 9 to 18", (i) => i % 4 === 0 && i >= 36 && i < 72, "Every hour, 09:00–18:00", ["10:00", "11:00", "12:00", "13:00", "14:00"]],
+  ["every 15 minutes", () => true, "Every 15 minutes", ["09:00", "09:15", "09:30", "09:45", "10:00"]],
+  ["every hour from 9 to 18", (i) => i % 4 === 0 && i >= 36 && i < 72, "Every hour, 09:00–18:00", ["09:00", "10:00", "11:00", "12:00", "13:00"]],
   ["weekdays at 9:30", (i) => i === 38, "Weekdays at 09:30", ["Mon", "Tue", "Wed", "Thu", "Fri"].map((d) => `${d} 09:30`)],
   ["when a webhook calls", () => false],
 ];
