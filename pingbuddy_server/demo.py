@@ -83,7 +83,7 @@ TRANSCRIPT = [
 AGENTS = [
     dict(slug="trader", name="Trader", agent="claude", skills=["finance/watchlist-notes"],
          role="Keeps an eye on my small stock watchlist and tells me plainly what moved and why. Never trades.",
-         memory="# Memory\n- 2026-12-12: Watchlist is INFY, TCS, HDFCBANK and NIFTYBEES.\n"
+         memory="# Memory\n- 2026-12-12: Watchlist is Alder Foods, Tern Shipping, Quill Bank and one index fund.\n"
                 "- 2026-12-15: Owner prefers moves above 2% only; skip smaller ones.\n",
          turns=[
              ("setup", "", "Hi, I'm Trader. I watch your list and tell you what moved and why.\nI never buy or sell.",
@@ -91,10 +91,10 @@ AGENTS = [
              ("message", "Only tell me about moves above 2% from now on.",
               "Got it: I'll only mention moves above 2%. I've noted that in my memory.", "done", 5),
              ("message", "How did the list do this week?",
-              "A quiet week: nothing moved more than 2%. TCS was the biggest mover at +1.6% after its update.",
+              "A quiet week: nothing moved more than 2%. Tern Shipping was the biggest mover at +1.6% after its update.",
               "done", 2),
              ("message", "Should I add an index fund to the list?",
-              "NIFTYBEES is already there. I could also track a mid-cap index fund.", "needs_you", 0.1),
+              "That one is already there. I could also track a mid-cap index fund.", "needs_you", 0.1),
          ]),
     dict(slug="paper-watcher", name="Paper watcher", agent="codex", skills=["research/paper-summaries"],
          role="Finds new papers on small code models and agent evaluation and keeps a short reading list.",
