@@ -183,6 +183,10 @@ curl http://my-server:8750/api/v1/tasks \
 | `/api/v1/…` | REST; `/api/v1/health` for a check |
 | `/runner.py` | The runner |
 
+### Time ranges and `changes`
+
+`GET /api/v1/changes` and the MCP tool `changes` list everything created, changed, deleted, finished or failed across tasks, agents, runs, pings and settings (using `PINGBUDDY_TZ`, default `UTC`); finished and failed runs (`pingbuddy.run.finished`, `pingbuddy.run.failed`) carry the task or agent name and never the run's prompt or text. `GET /api/v1/tasks`, `/runs`, `/agents` and `/pings` (and their MCP tools `list_tasks`, `list_runs`, `list_agents`, `list_pings`) accept optional `from`, `to` and `by` time-range filters without changing existing responses. See [docs/CHANGES.md](docs/CHANGES.md) for the shared format and time words.
+
 ## Three ways to run an agent
 
 | Mode | What happens |

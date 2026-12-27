@@ -6,7 +6,7 @@ import asyncio
 import json
 from typing import Any, Optional
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from . import schedule as sched
@@ -32,9 +32,11 @@ def today(request: Request) -> dict[str, Any]:
 
 
 @router.get("/tasks")
-def list_tasks(request: Request, q: str = "", deleted: int = 0) -> dict[str, Any]:
+def list_tasks(request: Request, q: str = "", deleted: int = 0,
+               from_: Optional[str] = Query(None, alias="from"),
+               to: Optional[str] = None, by: Optional[str] = None) -> dict[str, Any]:
     current(request)
-    return {"tasks": ws(request).tasks(q, bool(deleted))}
+    return {"tasks": ws(request).tasks(q, bool(deleted), from_, to, by)}
 
 
 @router.post("/tasks")
@@ -128,10 +130,11 @@ def parse(body: ParseIn, request: Request) -> dict[str, Any]:
 @router.get("/runs")
 def list_runs(request: Request, task_id: Optional[int] = None, status: Optional[str] = None,
               before: Optional[int] = None, limit: int = 50, agent: Optional[str] = None,
-              trigger: str = "") -> dict[str, Any]:
+              trigger: str = "", from_: Optional[str] = Query(None, alias="from"),
+              to: Optional[str] = None, by: Optional[str] = None) -> dict[str, Any]:
     current(request)
     agent_id = ws(request).agent_row(agent, deleted=None)["id"] if agent else None
-    runs, more = ws(request).runs(task_id, status, before, limit, agent_id, trigger)
+    runs, more = ws(request).runs(task_id, status, before, limit, agent_id, trigger, from_, to, by)
     return {"runs": runs, "has_more": more}
 
 
@@ -221,6 +224,15 @@ def runners(request: Request) -> dict[str, Any]:
 def activity(request: Request, limit: int = 50) -> dict[str, Any]:
     current(request)
     return {"activity": ws(request).activity(limit)}
+
+
+@router.get("/changes")
+def list_changes(request: Request, from_: Optional[str] = Query(None, alias="from"),
+                 to: Optional[str] = None, kinds: Optional[str] = None,
+                 actor: Optional[str] = None, limit: int = 50,
+                 cursor: Optional[str] = None) -> dict[str, Any]:
+    current(request)
+    return ws(request).changes.list(from_, to, kinds, actor, limit, cursor)
 
 
 @router.post("/activity/{activity_id}/undo")

@@ -7,8 +7,9 @@ import secrets
 from datetime import datetime
 from typing import Any
 
+from . import changes
 from . import prompt as P
-from .db import Actor, Conflict, Invalid, NotFound, TooLarge, iso, jdump, jload
+from .db import SYSTEM, Actor, Conflict, Invalid, NotFound, TooLarge, iso, jdump, jload
 from .tasks import AGENTS, TRASH_DAYS, token_hash
 
 ACTIVE = ("queued", "taken", "running")
@@ -73,7 +74,10 @@ class Runs:
         return self.run_out(self.run_row(run_id))
 
     def runs(self, task_id: int | None = None, status: str | None = None, before: int | None = None,
-             limit: int = 50, agent_id: int | None = None, trigger: str = "") -> tuple[list[dict[str, Any]], bool]:
+             limit: int = 50, agent_id: int | None = None, trigger: str = "",
+             start: str | None = None, end: str | None = None, by: str | None = None) -> tuple[list[dict[str, Any]], bool]:
+        extra, eargs = changes.within(self, start, end, by, "r.created_at",
+                                      "COALESCE(r.finished_at, r.started_at, r.created_at)")
         limit = max(1, min(100, limit))
         wanted = [s for s in (status or "").split(",") if s]
         if any(s not in STATUSES for s in wanted):
@@ -95,6 +99,9 @@ class Runs:
         if before is not None:
             sql += " AND r.id<?"
             args.append(before)
+        for clause, val in zip(extra, eargs):
+            sql += f" AND {clause}"
+            args.append(val)
         rows = self.db.q(sql + " ORDER BY r.id DESC LIMIT ?", (*args, limit + 1))
         return [self.run_out(r) for r in rows[:limit]], len(rows) > limit
 
@@ -195,20 +202,21 @@ class Runs:
                 self.db.x("UPDATE agents SET turn_count=turn_count+1 WHERE id=?", (owner["id"],))
             rid = self.db.x(
                 "INSERT INTO runs(task_id,number,trigger,status,scheduled_for,created_at,finished_at,agent,model,"
-                "effort,mode,resume,session_id,parent_run_id,attempt,error,reply,payload,prompt_extra,agent_id,input) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "effort,mode,resume,session_id,parent_run_id,attempt,error,reply,payload,prompt_extra,agent_id,input,"
+                "change_logged) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (task["id"], number, trigger, status, now if scheduled_for is None else scheduled_for, now,
                  None if status == "queued" else now, agent or task["agent"],
                  task["model"] if model is None else model, task["effort"] if effort is None else effort,
                  mode, resume, resume, parent, attempt, error, reply,
-                 None if payload is None else jdump(payload), prompt_extra, owner["id"] if owner else None, text),
+                 None if payload is None else jdump(payload), prompt_extra, owner["id"] if owner else None, text,
+                 None if status == "queued" else 1),
             ).lastrowid
             row = self.db.one("SELECT * FROM runs WHERE id=?", (rid,))
             self.db.x("UPDATE runs SET prompt=? WHERE id=?", (self._prompt(row, task), rid))
-        self.bus.publish({"type": "run.queued" if status == "queued" else "run.finished", "id": rid})
-        self.bus.publish({"type": "task.changed", "id": task["id"]})
+        self._pub({"type": "run.queued" if status == "queued" else "run.finished", "id": rid})
+        self._pub({"type": "task.changed", "id": task["id"]})
         if owner:
-            self.bus.publish({"type": "agent.changed", "id": owner["id"]})
+            self._pub({"type": "agent.changed", "id": owner["id"]})
         return self.run(rid)
 
     def due_run(self, task: dict[str, Any], trigger: str, scheduled_for: float | None = None,
@@ -240,23 +248,29 @@ class Runs:
         task = self.task_row(ref)
         if len(prompt_extra) > 20_000:
             raise Invalid("The extra prompt is too long (20,000 characters at most).")
-        run = self.due_run(task, "manual", prompt_extra=prompt_extra.strip())
-        self.log(a, "run.manual", f"run:{run['id']}", f"Ran “{task['title']}” now")
+        with self.db.tx():
+            run = self.due_run(task, "manual", prompt_extra=prompt_extra.strip())
+            self.log(a, "run.manual", f"run:{run['id']}", f"Ran “{task['title']}” now",
+                     kind="pingbuddy.run.started", title=task["title"])
         return run
 
     def retry_run(self, a: Actor, run_id: int) -> dict[str, Any]:
         old = self.run_row(run_id)
         if old["task_id"] is None:
             agent = self.agent_row(old["agent_id"])
-            run = self.agent_turn(agent, old["trigger"], old["input"], chat_id=old["chat_id"], sender=old["sender"],
-                                  reply_to=old["reply_to"])
-            if run is None:
-                raise Conflict(self.cap_text(agent))
-            self.log(a, "run.retry", f"run:{run['id']}", f"Ran turn {old['number']} of “{agent['name']}” again")
+            with self.db.tx():
+                run = self.agent_turn(agent, old["trigger"], old["input"], chat_id=old["chat_id"], sender=old["sender"],
+                                      reply_to=old["reply_to"])
+                if run is None:
+                    raise Conflict(self.cap_text(agent))
+                self.log(a, "run.retry", f"run:{run['id']}", f"Ran turn {old['number']} of “{agent['name']}” again",
+                         kind="pingbuddy.run.retried", title=agent["name"])
             return run
         task = self.task_row(old["task_id"])
-        run = self.due_run(task, "manual")
-        self.log(a, "run.retry", f"run:{run['id']}", f"Ran “{task['title']}” again after run {old['number']}")
+        with self.db.tx():
+            run = self.due_run(task, "manual")
+            self.log(a, "run.retry", f"run:{run['id']}", f"Ran “{task['title']}” again after run {old['number']}",
+                     kind="pingbuddy.run.retried", title=task["title"])
         return run
 
     def reply(self, a: Actor, run_id: int, text: str, turn_trigger: str = "reply") -> dict[str, Any]:
@@ -271,15 +285,17 @@ class Runs:
             raise Conflict("This question was already answered.")
         task = self.task_row(r["task_id"]) if r["task_id"] is not None else None
         agent = self.agent_row(r["agent_id"]) if task is None else None
-        if not self.db.x("UPDATE runs SET reply=? WHERE id=? AND reply=''", (text, run_id)).rowcount and r["status"] == "needs_you":
-            raise Conflict("This question was already answered.")
-        if agent:  # a turn's answer is the next turn in the agent's conversation
-            run = self.agent_turn(agent, turn_trigger, text, chat_id=r["chat_id"], sender=a.who, parent=run_id)
-        else:
-            run = self.new_run(task, "reply", agent=r["agent"], model=r["model"], effort=r["effort"],
-                               parent=run_id, resume=r["session_id"], reply=text)
-        self.log(a, "run.reply", f"run:{run['id']}", f"Answered run {r['number']} of “{r['task_title']}”")
-        self.bus.publish({"type": "run.finished", "id": run_id})
+        with self.db.tx():
+            if not self.db.x("UPDATE runs SET reply=? WHERE id=? AND reply=''", (text, run_id)).rowcount and r["status"] == "needs_you":
+                raise Conflict("This question was already answered.")
+            if agent:  # a turn's answer is the next turn in the agent's conversation
+                run = self.agent_turn(agent, turn_trigger, text, chat_id=r["chat_id"], sender=a.who, parent=run_id)
+            else:
+                run = self.new_run(task, "reply", agent=r["agent"], model=r["model"], effort=r["effort"],
+                                   parent=run_id, resume=r["session_id"], reply=text)
+            self.log(a, "run.reply", f"run:{run['id']}", f"Answered run {r['number']} of “{r['task_title']}”",
+                     kind="pingbuddy.run.replied", title=r["task_title"])
+        self._pub({"type": "run.finished", "id": run_id})
         return run
 
     def continue_run(self, a: Actor, run_id: int, text: str = "") -> dict[str, Any]:
@@ -292,30 +308,35 @@ class Runs:
             raise Conflict("Only a finished run with a conversation can be continued.")
         if r["agent"] not in RESUMABLE:
             raise Invalid("This agent can't reopen a conversation")
-        if r["task_id"] is not None:
-            task = self.task_row(r["task_id"])
-            run = self.new_run(task, "continue", agent=r["agent"], model=r["model"], effort=r["effort"],
-                               parent=run_id, resume=r["session_id"], mode="visible", text=text)
-        else:
-            run = self.agent_turn(self.agent_row(r["agent_id"]), "continue", text, parent=run_id,
-                                  mode="visible", resume=r["session_id"])
-        self.log(a, "run.continue", f"run:{run['id']}", f"Continued run {r['number']} of “{r['task_title']}”")
+        with self.db.tx():
+            if r["task_id"] is not None:
+                task = self.task_row(r["task_id"])
+                run = self.new_run(task, "continue", agent=r["agent"], model=r["model"], effort=r["effort"],
+                                   parent=run_id, resume=r["session_id"], mode="visible", text=text)
+            else:
+                run = self.agent_turn(self.agent_row(r["agent_id"]), "continue", text, parent=run_id,
+                                      mode="visible", resume=r["session_id"])
+            self.log(a, "run.continue", f"run:{run['id']}", f"Continued run {r['number']} of “{r['task_title']}”",
+                     kind="pingbuddy.run.continued", title=r["task_title"])
         return run
 
     def _ask_stop(self, r: dict[str, Any]) -> None:
         if r["status"] == "queued":
-            self.db.x("UPDATE runs SET status='cancelled', finished_at=? WHERE id=?", (self.now(), r["id"]))
-            self.bus.publish({"type": "run.finished", "id": r["id"]})
+            self.db.x("UPDATE runs SET status='cancelled', finished_at=?, change_logged=1 WHERE id=?",
+                      (self.now(), r["id"]))
+            self._pub({"type": "run.finished", "id": r["id"]})
         elif r["status"] in LIVE:
             self.db.x("UPDATE runs SET stop_requested=1 WHERE id=?", (r["id"],))
-            self.bus.publish({"type": "run.event", "id": r["id"]})
+            self._pub({"type": "run.event", "id": r["id"]})
 
     def stop_run(self, a: Actor, run_id: int) -> dict[str, Any]:
         r = self.run_row(run_id)
         if r["status"] not in ACTIVE:
             raise Conflict("This run isn't going.")
-        self._ask_stop(r)
-        self.log(a, "run.stop", f"run:{run_id}", f"Stopped run {r['number']} of “{r['task_title']}”")
+        with self.db.tx():
+            self._ask_stop(r)
+            self.log(a, "run.stop", f"run:{run_id}", f"Stopped run {r['number']} of “{r['task_title']}”",
+                     kind="pingbuddy.run.stopped", title=r["task_title"])
         return self.run(run_id)
 
     def webhook(self, task_id: int, token: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -421,7 +442,7 @@ class Runs:
         if r["status"] == "taken":
             self.db.x("UPDATE runs SET status='running', started_at=? WHERE id=? AND status='taken'",
                       (self.now(), r["id"]))
-            self.bus.publish({"type": "run.started", "id": r["id"]})
+            self._pub({"type": "run.started", "id": r["id"]})
 
     def renew(self, run_id: int, lease: str | None) -> dict[str, Any]:
         r = self.leased(run_id, lease)
@@ -480,8 +501,8 @@ class Runs:
             done = self.db.x(
                 "UPDATE runs SET status=?, finished_at=?, started_at=COALESCE(started_at,?), exit_code=?, "
                 "session_id=?, result=?, summary=?, notify=?, question=?, error=?, tokens_in=?, tokens_out=?, "
-                "cost_usd=?, diffstat=?, duration_s=?, commit_sha=?, changed=?, lease_hash=NULL, lease_until=NULL "
-                "WHERE id=? AND status IN ('taken','running')",
+                "cost_usd=?, diffstat=?, duration_s=?, commit_sha=?, changed=?, lease_hash=NULL, lease_until=NULL, "
+                "change_logged=1 WHERE id=? AND status IN ('taken','running')",
                 (status, now, started, body.get("exit_code"), (body.get("session_id") or r["session_id"])[:200],
                  result, P.first_line(result), notify, _cut(question, 2000), _cut(body.get("error") or "", 8000),
                  body.get("tokens_in"), body.get("tokens_out"), body.get("cost_usd"),
@@ -491,16 +512,21 @@ class Runs:
             ).rowcount
             if not done:
                 return False
-            row = self.db.one("SELECT * FROM runs WHERE id=?", (r["id"],))
+            row = self.db.one(f"{RUNS} WHERE r.id=?", (r["id"],))
+            said = changes.run_change(row, status)
+            if said:
+                kind, summary = said
+                self.log(Actor(row["runner"] or "PingBuddy", "system"), kind.removeprefix("pingbuddy."),
+                         f"run:{row['id']}", summary, kind=kind, title=row["task_title"], quiet=True)
             if row["agent_id"]:
                 self.agent_finished(row, body)
             else:
                 self.follow_up(row, body.get("retry_after_s"))
-        self.bus.publish({"type": "run.finished", "id": r["id"]})
+        self._pub({"type": "run.finished", "id": r["id"]})
         if r["task_id"] is not None:
-            self.bus.publish({"type": "task.changed", "id": r["task_id"]})
+            self._pub({"type": "task.changed", "id": r["task_id"]})
         if r["agent_id"]:
-            self.bus.publish({"type": "agent.changed", "id": r["agent_id"]})
+            self._pub({"type": "agent.changed", "id": r["agent_id"]})
         self.pings.run_finished(r["id"])
         return True
 
@@ -555,5 +581,11 @@ class Runs:
 
     def clean_trash(self) -> int:
         cutoff = self.now() - TRASH_DAYS * 86400
-        tasks = self.db.x("DELETE FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at<?", (cutoff,)).rowcount
-        return tasks + self.clean_agent_trash(cutoff)
+        with self.db.tx():
+            gone = self.db.q("SELECT id, title FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at<?", (cutoff,))
+            tasks = self.db.x("DELETE FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at<?", (cutoff,)).rowcount
+            for t in gone:
+                self.log(SYSTEM, "task.purged", f"task:{t['id']}", f"Deleted “{t['title']}” for good",
+                         kind="pingbuddy.task.purged", title=t["title"], quiet=True)
+            agents = self.clean_agent_trash(cutoff)
+        return tasks + agents

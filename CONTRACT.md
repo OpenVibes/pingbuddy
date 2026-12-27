@@ -326,3 +326,15 @@ session. The live log keeps working.
 
 **Tests** run the tmux parts against a fake CLI (a small script that prints, waits, asks, exits) in a real tmux
 server with its own socket (`tmux -L pingbuddy-test`); skip them when tmux isn't installed.
+
+## Time ranges and `changes` (additive; see `docs/CHANGES.md`)
+
+- `GET /api/v1/tasks`, `GET /api/v1/runs`, `GET /api/v1/agents`, `GET /api/v1/pings` and their MCP tools (`list_tasks`,
+  `list_runs`, `list_agents`, `list_pings`) accept optional `from`, `to` and `by` (`created` or `updated`) using
+  `PINGBUDDY_TZ` (default `UTC`). Without them, every response stays byte-for-byte identical.
+- `GET /api/v1/changes?from=&to=&kinds=&actor=&limit=50&cursor=` (read/full keys and sessions; runner keys 403) and MCP
+  read tool `changes(from?, to?, kinds?, actor?, limit?, cursor?)` return `{changes: Change[], next_cursor: s|null}`
+  with `at` in `PINGBUDDY_TZ`.
+- Kinds cover `pingbuddy.task.*`, `pingbuddy.agent.*`, `pingbuddy.run.finished`/`.failed` (and manual run actions),
+  `pingbuddy.ping.sent`/`.held`/`.failed`, and `pingbuddy.settings.updated`. Run and ping changes never include prompt,
+  result, question, reply, input, message or error text. Deleted tasks and agents stay in `changes` for 30 days.

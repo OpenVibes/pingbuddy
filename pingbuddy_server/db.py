@@ -180,6 +180,18 @@ ALTER TABLE runners ADD COLUMN sessions TEXT NOT NULL DEFAULT '[]';
 """,
 }
 
+# Nullable columns added after 0.1.0: schema_version stays 6 so 0.1.0 can still open the database.
+ADDED: dict[str, tuple[str, ...]] = {
+    "activity": ("kind TEXT", "title TEXT", "quiet INTEGER", "actor_type TEXT"),
+    "runs": ("change_logged INTEGER",),
+    "pings": ("change_logged INTEGER",),
+}
+ADDED_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS activity_at ON activity(at, id)",
+    "CREATE INDEX IF NOT EXISTS runs_created ON runs(created_at)",
+    "CREATE INDEX IF NOT EXISTS pings_at ON pings(at)",
+)
+
 
 class PingError(Exception):
     status = 400
@@ -261,6 +273,14 @@ class DB:
         # Foreign keys stay off on this connection, so rebuilding a table keeps the rows that point at it.
         for v in range((row[0] if row else 1) + 1, SCHEMA_VERSION + 1):
             c.executescript(f"BEGIN;\n{MIGRATIONS[v]}\nUPDATE schema_version SET version={v};\nCOMMIT;")
+        for table, columns in ADDED.items():
+            have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+            for column in columns:
+                if column.split()[0] not in have:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+        for idx in ADDED_INDEXES:
+            c.execute(idx)
+        c.commit()
         c.close()
 
     def conn(self) -> sqlite3.Connection:
@@ -288,19 +308,36 @@ class DB:
     def x(self, sql: str, args: tuple | list | dict = ()) -> sqlite3.Cursor:
         return self.conn().execute(sql, args)
 
+    def after(self, fn: Any) -> None:
+        """Run `fn` once the current transaction commits (or right away outside one); dropped on rollback."""
+        if self.conn().in_transaction:
+            callbacks = getattr(self._local, "after", None)
+            if callbacks is None:
+                callbacks = []
+                self._local.after = callbacks
+            callbacks.append(fn)
+        else:
+            fn()
+
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
         c = self.conn()
         if c.in_transaction:
             yield c
             return
+        self._local.after = []
         c.execute("BEGIN IMMEDIATE")
         try:
             yield c
             c.execute("COMMIT")
         except BaseException:
+            self._local.after = []
             c.execute("ROLLBACK")
             raise
+        callbacks = self._local.after
+        self._local.after = []
+        for fn in callbacks:
+            fn()
 
     def meta(self, key: str, default: Any = None) -> Any:
         return jload(self.val("SELECT value FROM meta WHERE key=?", (key,)), default)

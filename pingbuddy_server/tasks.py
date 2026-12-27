@@ -8,6 +8,7 @@ import re
 import secrets
 from typing import Any
 
+from . import changes
 from . import pingrules
 from . import schedule as sched
 from . import tasteful
@@ -48,14 +49,21 @@ def token_hash(raw: str) -> str:
 class Tasks:
     # ------------------------------------------------------------------------------------------ activity
 
-    def log(self, a: Actor, action: str, target: str, summary: str, undo: dict | None = None) -> int:
+    def log(self, a: Actor, action: str, target: str, summary: str, undo: dict | None = None, *,
+            kind: str | None = None, title: str | None = None, quiet: bool = False) -> int:
+        atype = changes.actor_type_for(a.via)
         return self.db.x(
-            "INSERT INTO activity(at,who,via,action,target,summary,undo) VALUES(?,?,?,?,?,?,?)",
-            (self.now(), a.who[:80], a.via, action, target, summary[:300], jdump(undo) if undo else None),
+            "INSERT INTO activity(at,who,via,action,target,summary,undo,kind,title,quiet,actor_type) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (self.now(), a.who[:80], a.via, action, target, summary[:300], jdump(undo) if undo else None,
+             kind, title, 1 if quiet else None, atype),
         ).lastrowid
 
     def activity(self, limit: int = 50) -> list[dict[str, Any]]:
-        rows = self.db.q("SELECT * FROM activity ORDER BY id DESC LIMIT ?", (max(1, min(200, limit)),))
+        rows = self.db.q(
+            "SELECT * FROM activity WHERE COALESCE(quiet, 0)=0 ORDER BY id DESC LIMIT ?",
+            (max(1, min(200, limit)),),
+        )
         return [
             {"id": r["id"], "at": iso(r["at"]), "who": r["who"], "via": r["via"], "action": r["action"],
              "target": r["target"], "summary": r["summary"], "can_undo": bool(r["undo"]) and not r["undone"],
@@ -75,21 +83,37 @@ class Tasks:
         with self.db.tx():
             if u["op"] == "settings":
                 self.save_config(u["old"])
+                undo_kind, undo_title = "pingbuddy.settings.updated", "Settings"
             elif u["op"].startswith("agent."):
                 self.undo_agent(u)
+                ag = self.db.one("SELECT name FROM agents WHERE id=?", (u["agent"],))
+                undo_title = ag["name"] if ag else (r.get("title") or "")
+                undo_kind = {
+                    "agent.trash": "pingbuddy.agent.deleted",
+                    "agent.restore": "pingbuddy.agent.restored",
+                }.get(u["op"], "pingbuddy.agent.updated")
             else:
                 t = self.db.one("SELECT * FROM tasks WHERE id=?", (u["task"],))
                 if not t:
                     raise Conflict("That task is gone for good.")
                 if u["op"] == "trash":
                     self._trash(t)
+                    undo_kind, undo_title = "pingbuddy.task.deleted", t["title"]
                 elif u["op"] == "restore":
                     self.db.x("UPDATE tasks SET deleted_at=NULL, updated_at=? WHERE id=?", (self.now(), t["id"]))
+                    undo_kind, undo_title = "pingbuddy.task.restored", t["title"]
                 elif u["op"] == "set":
                     self._write(t["id"], self._columns(u["fields"]))
+                    undo_title = u["fields"].get("title", t["title"])
+                    undo_kind = {
+                        "task.pause": "pingbuddy.task.resumed",
+                        "task.resume": "pingbuddy.task.paused",
+                    }.get(r["action"], "pingbuddy.task.updated")
+                else:
+                    undo_kind, undo_title = "pingbuddy.task.updated", t["title"]
                 self._replan(t["id"])
             self.db.x("UPDATE activity SET undone=1 WHERE id=?", (activity_id,))
-            self.log(a, "undo", r["target"], "Undid: " + r["summary"])
+            self.log(a, "undo", r["target"], "Undid: " + r["summary"], kind=undo_kind, title=undo_title)
         self.bus.publish({"type": "activity.undo", "id": activity_id})
         if u["op"] == "settings":
             self.bus.publish({"type": "settings.changed", "id": 0})
@@ -189,7 +213,8 @@ class Tasks:
                 self.save_config(new)
                 if said:
                     summary = "; ".join(said)
-                    self.log(a, "settings.update", "settings", summary[0].upper() + summary[1:], {"op": "settings", "old": old})
+                    self.log(a, "settings.update", "settings", summary[0].upper() + summary[1:],
+                             {"op": "settings", "old": old}, kind="pingbuddy.settings.updated", title="Settings")
             self.bus.publish({"type": "settings.changed", "id": 0})
             self.pingset.sync()
             self.mailbox.sync()
@@ -351,12 +376,15 @@ class Tasks:
     def task(self, ref: Any, deleted: bool | None = False) -> dict[str, Any]:
         return self.task_out(self.task_row(ref, deleted))
 
-    def tasks(self, q: str = "", deleted: bool = False) -> list[dict[str, Any]]:
+    def tasks(self, q: str = "", deleted: bool = False, start: str | None = None, end: str | None = None,
+              by: str | None = None) -> list[dict[str, Any]]:
+        extra, eargs = changes.within(self, start, end, by, "created_at", "updated_at")
         like = f"%{q.strip().lower()}%"
+        cond = (" AND " + " AND ".join(extra)) if extra else ""
         rows = self.db.q(
-            "SELECT * FROM tasks WHERE (deleted_at IS NOT NULL)=? AND (?='%%' OR lower(title) LIKE ? OR lower(prompt) LIKE ?) "
-            + ("ORDER BY deleted_at DESC" if deleted else "ORDER BY id"),
-            (int(deleted), like, like, like),
+            "SELECT * FROM tasks WHERE (deleted_at IS NOT NULL)=? AND (?='%%' OR lower(title) LIKE ? OR lower(prompt) LIKE ?)"
+            + cond + (" ORDER BY deleted_at DESC" if deleted else " ORDER BY id"),
+            (int(deleted), like, like, like, *eargs),
         )
         return [self.task_out(r) for r in rows]
 
@@ -372,8 +400,9 @@ class Tasks:
                 (*cols.values(), t, t),
             ).lastrowid
             self._replan(tid)
-            self.log(a, "task.create", f"task:{tid}", f"Created “{fields['title']}”", {"op": "trash", "task": tid})
-        self.bus.publish({"type": "task.changed", "id": tid})
+            self.log(a, "task.create", f"task:{tid}", f"Created “{fields['title']}”", {"op": "trash", "task": tid},
+                     kind="pingbuddy.task.created", title=fields["title"])
+        self._pub({"type": "task.changed", "id": tid})
         return self.task(tid)
 
     def update_task(self, a: Actor, ref: Any, data: dict[str, Any]) -> dict[str, Any]:
@@ -389,24 +418,25 @@ class Tasks:
                 self._write(row["id"], self._columns(changed))
                 self._replan(row["id"])
                 self.log(a, "task.update", f"task:{row['id']}", f"Changed {', '.join(changed)} of “{row['title']}”",
-                         {"op": "set", "task": row["id"], "fields": {k: old[k] for k in changed}})
-            self.bus.publish({"type": "task.changed", "id": row["id"]})
+                         {"op": "set", "task": row["id"], "fields": {k: old[k] for k in changed}},
+                         kind="pingbuddy.task.updated", title=changed.get("title", row["title"]))
+            self._pub({"type": "task.changed", "id": row["id"]})
         return self.task(row["id"])
 
     def _trash(self, row: dict[str, Any]) -> None:
         t = self.now()
         self.db.x("UPDATE tasks SET deleted_at=?, next_run_at=NULL, updated_at=? WHERE id=?", (t, t, row["id"]))
         for r in self.db.q("SELECT id FROM runs WHERE task_id=? AND status='queued'", (row["id"],)):
-            self.db.x("UPDATE runs SET status='cancelled', finished_at=? WHERE id=?", (t, r["id"]))
-            self.bus.publish({"type": "run.finished", "id": r["id"]})
+            self.db.x("UPDATE runs SET status='cancelled', finished_at=?, change_logged=1 WHERE id=?", (t, r["id"]))
+            self._pub({"type": "run.finished", "id": r["id"]})
 
     def delete_task(self, a: Actor, ref: Any) -> None:
         row = self.task_row(ref)
         with self.db.tx():
             self._trash(row)
             self.log(a, "task.delete", f"task:{row['id']}", f"Moved “{row['title']}” to the trash",
-                     {"op": "restore", "task": row["id"]})
-        self.bus.publish({"type": "task.deleted", "id": row["id"]})
+                     {"op": "restore", "task": row["id"]}, kind="pingbuddy.task.deleted", title=row["title"])
+        self._pub({"type": "task.deleted", "id": row["id"]})
 
     def restore_task(self, a: Actor, ref: Any) -> dict[str, Any]:
         row = self.task_row(ref, deleted=True)
@@ -414,8 +444,8 @@ class Tasks:
             self.db.x("UPDATE tasks SET deleted_at=NULL, updated_at=? WHERE id=?", (self.now(), row["id"]))
             self._replan(row["id"])
             self.log(a, "task.restore", f"task:{row['id']}", f"Restored “{row['title']}” from the trash",
-                     {"op": "trash", "task": row["id"]})
-        self.bus.publish({"type": "task.changed", "id": row["id"]})
+                     {"op": "trash", "task": row["id"]}, kind="pingbuddy.task.restored", title=row["title"])
+        self._pub({"type": "task.changed", "id": row["id"]})
         return self.task(row["id"])
 
     def set_paused(self, a: Actor, ref: Any, paused: bool) -> dict[str, Any]:
@@ -426,8 +456,9 @@ class Tasks:
                 self._replan(row["id"])
                 word = "Paused" if paused else "Resumed"
                 self.log(a, "task.pause" if paused else "task.resume", f"task:{row['id']}", f"{word} “{row['title']}”",
-                         {"op": "set", "task": row["id"], "fields": {"paused": not paused}})
-            self.bus.publish({"type": "task.changed", "id": row["id"]})
+                         {"op": "set", "task": row["id"], "fields": {"paused": not paused}},
+                         kind="pingbuddy.task.paused" if paused else "pingbuddy.task.resumed", title=row["title"])
+            self._pub({"type": "task.changed", "id": row["id"]})
         return self.task(row["id"])
 
     def set_event_token(self, a: Actor, ref: Any, make: bool) -> dict[str, Any]:
@@ -437,6 +468,7 @@ class Tasks:
             self._write(row["id"], {"event_hash": token_hash(raw) if raw else None,
                                     "event_sealed": self.vault.lock(raw) if raw else None})
             self.log(a, "task.event_token", f"task:{row['id']}",
-                     ("Made a new event link for" if make else "Removed the event link of") + f" “{row['title']}”")
-        self.bus.publish({"type": "task.changed", "id": row["id"]})
+                     ("Made a new event link for" if make else "Removed the event link of") + f" “{row['title']}”",
+                     kind="pingbuddy.task.updated", title=row["title"])
+        self._pub({"type": "task.changed", "id": row["id"]})
         return self.task(row["id"])

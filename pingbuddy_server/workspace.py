@@ -14,6 +14,7 @@ from .bus import Bus
 from .config import Settings
 from .db import DB, TooMany, jload
 from .agents import Agents
+from .changes import Changes
 from .mail import MailLink, Vault
 from .mailbox import MailboxLink
 from .pings import Pings
@@ -54,10 +55,16 @@ class Workspace(Tasks, Runs, Agents):
         self.pingset = PingsetLink(self)
         self.pings = Pings(self)
         self.mailbox = MailboxLink(self)
+        self.changes = Changes(self)
+        self.changes.backfill()
         self.hits = RateLimit()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_housekeeping = 0.0
+
+    def _pub(self, event: dict[str, Any]) -> None:
+        """Publish on the SSE/runner bus after the current transaction commits."""
+        self.db.after(lambda e=event: self.bus.publish(e))
 
     # ------------------------------------------------------------------------------------------ the clock
 

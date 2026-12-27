@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 
+from . import changes
 from . import prompt as P
 from .db import SYSTEM, PingError, iso, jdump, jload
 from .mail import MailError
@@ -207,7 +208,7 @@ class Pings:
             return self.ws.mail.send(mail), ""
         except MailError as e:
             if first:
-                self.ws.log(SYSTEM, "mail.failed", target, f"mail not sent: {e} Trying again for 10 minutes.")
+                self.ws.log(SYSTEM, "mail.failed", target, f"mail not sent: {e} Trying again for 10 minutes.", kind="")
             return None, str(e)
 
     def _send_chat(self, items: list[list[Any]]) -> tuple[list[list[Any]], str]:
@@ -233,11 +234,27 @@ class Pings:
         if not box and self.db.val("SELECT status FROM runs WHERE id=?", (run_id,)) == "needs_you":
             self.ws.mail.watch(run_id)
 
+    def _ping_title(self, task_id: Any, agent_id: Any, event: str) -> str:
+        if task_id:
+            t = self.db.val("SELECT title FROM tasks WHERE id=?", (task_id,))
+            if t:
+                return str(t)
+        if agent_id:
+            a = self.db.val("SELECT name FROM agents WHERE id=?", (agent_id,))
+            if a:
+                return str(a)
+        return {"digest": "Digest", "held": "Held results"}.get(event, "")
+
     def _insert(self, cols: dict[str, Any]) -> int:
-        cols = {"at": self.ws.now()} | cols
-        pid = self.db.x(f"INSERT INTO pings({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
-                        tuple(cols.values())).lastrowid
-        self.ws.bus.publish({"type": "ping.new", "id": pid})
+        cols = {"at": self.ws.now(), "change_logged": 1} | cols
+        kind, summary = changes.ping_change(cols["chat"], cols["mail"], cols["event"])
+        with self.db.tx():
+            pid = self.db.x(f"INSERT INTO pings({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
+                            tuple(cols.values())).lastrowid
+            title = self._ping_title(cols.get("task_id"), cols.get("agent_id"), cols["event"])
+            self.ws.log(SYSTEM, kind.removeprefix("pingbuddy."), f"ping:{pid}", summary,
+                        kind=kind, title=title, quiet=True)
+        self.ws._pub({"type": "ping.new", "id": pid})
         return pid
 
     def _settle(self, row: dict[str, Any], chat: list, left: list, chat_err: str, mail: dict[str, Any] | None,
@@ -285,15 +302,22 @@ class Pings:
             else:
                 cols["chat"] = "sent"
         retry = bool(pending.get("chat") or pending.get("mail")) and tries < len(RETRY_S)
-        if pending.get("mail") and not retry:
-            self.ws.log(SYSTEM, "mail.failed", f"ping:{p['id']}", f"mail not sent after {tries} more tries: {errors[0]}")
         cols |= {"error": " ".join(errors) + (" Trying again." if retry else ""),
                  "payload": jdump(pending) if retry else None,
                  "due": self.ws.now() + RETRY_S[tries] if retry else None}
-        self.db.x(f"UPDATE pings SET {', '.join(f'{k}=?' for k in cols)} WHERE id=?", (*cols.values(), p["id"]))
-        if pending.get("rows"):
-            self._released(pending["rows"], cols)
-        self.ws.bus.publish({"type": "ping.new", "id": p["id"]})
+        with self.db.tx():
+            if pending.get("mail") and not retry:
+                self.ws.log(SYSTEM, "mail.failed", f"ping:{p['id']}",
+                            f"mail not sent after {tries} more tries: {errors[0]}", kind="")
+            self.db.x(f"UPDATE pings SET {', '.join(f'{k}=?' for k in cols)} WHERE id=?", (*cols.values(), p["id"]))
+            if pending.get("rows"):
+                self._released(pending["rows"], cols)
+            if not retry and cols["chat"] != "error" and cols["mail"] != "error":
+                kind, summary = changes.ping_change(cols["chat"], cols["mail"], p["event"])
+                title = self._ping_title(p["task_id"], p["agent_id"], p["event"])
+                self.ws.log(SYSTEM, kind.removeprefix("pingbuddy."), f"ping:{p['id']}", summary,
+                            kind=kind, title=title, quiet=True)
+        self.ws._pub({"type": "ping.new", "id": p["id"]})
 
     # ------------------------------------------------------------------------------------------ the clock
 
@@ -441,8 +465,10 @@ class Pings:
 
     # ------------------------------------------------------------------------------------------ the log
 
-    def list(self, limit: int = 50, agent: Any = None, task: Any = None) -> list[dict[str, Any]]:
-        where, args = [], []
+    def list(self, limit: int = 50, agent: Any = None, task: Any = None,
+             start: str | None = None, end: str | None = None, by: str | None = None) -> list[dict[str, Any]]:
+        extra, eargs = changes.within(self.ws, start, end, by, "p.at", "p.at")
+        where, args = list(extra), list(eargs)
         if agent not in (None, ""):
             where.append("p.agent_id=?")
             args.append(self.ws.agent_row(agent, deleted=None)["id"])

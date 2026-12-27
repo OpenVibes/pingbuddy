@@ -10,7 +10,7 @@ from typing import Any, Optional, Union
 from mcp import types
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -26,7 +26,8 @@ in which folder and when; each time it fires it makes a run with a transcript an
   or name. `message_agent` queues a turn; its answer is the run's result (and goes to the agent's Pingset chat).
   `undo_change` reverts one commit from the agent's `profile.history`.
 - Pings say where a finished run is announced (Pingset chat, Ping Mail) and when; `list_pings` shows what went out.
-- Every change is logged in the owner's activity and can be undone there."""
+- Every change is logged in the owner's activity and can be undone there.
+- To see what happened, call `changes` with a time range such as `yesterday` or `last 7 days`."""
 
 Ref = Union[int, str]
 
@@ -35,7 +36,13 @@ class In(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class ListTasks(In):
+class RangeIn(In):
+    from_: Optional[str] = Field(None, alias="from")
+    to: Optional[str] = None
+    by: Optional[str] = None
+
+
+class ListTasks(RangeIn):
     q: str = ""
 
 
@@ -43,10 +50,19 @@ class TaskRef(In):
     task: Ref
 
 
-class ListRuns(In):
+class ListRuns(RangeIn):
     task: Optional[Ref] = None
     status: Optional[str] = None
     limit: int = 20
+
+
+class ChangesIn(In):
+    from_: Optional[str] = Field(None, alias="from")
+    to: Optional[str] = None
+    kinds: Optional[Union[str, list[str]]] = None
+    actor: Optional[str] = None
+    limit: int = 50
+    cursor: Optional[str] = None
 
 
 class GetRun(In):
@@ -138,7 +154,7 @@ class UndoChange(In):
     commit: str
 
 
-class ListPings(In):
+class ListPings(RangeIn):
     limit: int = 50
     agent: Optional[Ref] = None
     task: Optional[Ref] = None
@@ -158,10 +174,11 @@ READ: dict[str, tuple[type[In], str]] = {
     "list_runs": (ListRuns, "Recent runs, newest first, optionally of one task and with one status."),
     "get_run": (GetRun, "One run; with events=true also the last 200 transcript events."),
     "next_runs": (NextRuns, "The next times a schedule would fire, and the schedule in plain words."),
-    "list_agents": (In, "List the agents with their status, profile and last turn."),
+    "list_agents": (RangeIn, "List the agents with their status, profile and last turn."),
     "get_agent": (AgentRef, "One agent by id, slug or name."),
     "list_pings": (ListPings, "The latest pings (what was sent to the chat and to Ping Mail, held or failed), "
                               "newest first, optionally of one agent or task."),
+    "changes": (ChangesIn, "What was created, changed, deleted, finished or failed, newest first."),
 }
 WRITE: dict[str, tuple[type[In], str]] = {
     "create_task": (CreateTask, "Make a task. Give `schedule` (an object) or `when` (plain words); neither means manual."),
@@ -226,15 +243,17 @@ class Tools:
     def overview(self, a: Actor) -> dict[str, Any]:
         return self.ws.today()
 
-    def list_tasks(self, a: Actor, q: str = "") -> dict[str, Any]:
-        return {"tasks": self.ws.tasks(q)}
+    def list_tasks(self, a: Actor, q: str = "", from_: str | None = None,
+                   to: str | None = None, by: str | None = None) -> dict[str, Any]:
+        return {"tasks": self.ws.tasks(q, start=from_, end=to, by=by)}
 
     def get_task(self, a: Actor, task: Ref) -> dict[str, Any]:
         return self.ws.task(task)
 
-    def list_runs(self, a: Actor, task: Ref | None = None, status: str | None = None, limit: int = 20) -> dict[str, Any]:
+    def list_runs(self, a: Actor, task: Ref | None = None, status: str | None = None, limit: int = 20,
+                  from_: str | None = None, to: str | None = None, by: str | None = None) -> dict[str, Any]:
         task_id = self.ws.task_row(task, deleted=None)["id"] if task is not None else None
-        runs, more = self.ws.runs(task_id, status, None, limit)
+        runs, more = self.ws.runs(task_id, status, None, limit, start=from_, end=to, by=by)
         return {"runs": runs, "has_more": more}
 
     def get_run(self, a: Actor, run: int, events: bool = False) -> dict[str, Any]:
@@ -279,8 +298,9 @@ class Tools:
     def continue_run(self, a: Actor, run: int, text: str = "") -> dict[str, Any]:
         return self.ws.continue_run(a, run, text)
 
-    def list_agents(self, a: Actor) -> dict[str, Any]:
-        return {"agents": self.ws.agents()}
+    def list_agents(self, a: Actor, from_: str | None = None,
+                    to: str | None = None, by: str | None = None) -> dict[str, Any]:
+        return {"agents": self.ws.agents(start=from_, end=to, by=by)}
 
     def get_agent(self, a: Actor, agent: Ref) -> dict[str, Any]:
         return self.ws.agent(agent)
@@ -302,8 +322,14 @@ class Tools:
     def new_session(self, a: Actor, agent: Ref) -> dict[str, Any]:
         return self.ws.new_session(a, agent)
 
-    def list_pings(self, a: Actor, limit: int = 50, agent: Ref | None = None, task: Ref | None = None) -> dict[str, Any]:
-        return {"pings": self.ws.pings.list(limit, agent, task)}
+    def list_pings(self, a: Actor, limit: int = 50, agent: Ref | None = None, task: Ref | None = None,
+                   from_: str | None = None, to: str | None = None, by: str | None = None) -> dict[str, Any]:
+        return {"pings": self.ws.pings.list(limit, agent, task, from_, to, by)}
+
+    def changes(self, a: Actor, from_: str | None = None, to: str | None = None,
+                kinds: str | list[str] | None = None, actor: str | None = None,
+                limit: int = 50, cursor: str | None = None) -> dict[str, Any]:
+        return self.ws.changes.list(from_, to, kinds, actor, limit, cursor)
 
     def update_pings(self, a: Actor, **kw: Any) -> dict[str, Any]:
         return self.ws.patch_settings(a, {"pings": kw})["pings"]
@@ -324,7 +350,7 @@ def server(tools: Tools, scope: str) -> FastMCP:
 
     @m._mcp_server.list_tools()
     async def list_tools() -> list[types.Tool]:
-        return [types.Tool(name=name, description=desc, inputSchema=cls.model_json_schema())
+        return [types.Tool(name=name, description=desc, inputSchema=cls.model_json_schema(by_alias=True))
                 for name, (cls, desc) in specs.items()]
 
     @m._mcp_server.call_tool()

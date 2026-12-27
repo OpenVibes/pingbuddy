@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 
 from .deps import current, need_owner
 
@@ -16,9 +16,11 @@ def ws(request: Request):  # type: ignore[no-untyped-def]
 
 
 @router.get("")
-def list_pings(request: Request, limit: int = 50, agent: str = "", task: str = "") -> dict[str, Any]:
+def list_pings(request: Request, limit: int = 50, agent: str = "", task: str = "",
+               from_: Optional[str] = Query(None, alias="from"),
+               to: Optional[str] = None, by: Optional[str] = None) -> dict[str, Any]:
     current(request)
-    return {"pings": ws(request).pings.list(limit, agent, task)}
+    return {"pings": ws(request).pings.list(limit, agent, task, from_, to, by)}
 
 
 @router.get("/digest/preview")

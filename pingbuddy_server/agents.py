@@ -7,10 +7,11 @@ import posixpath
 import re
 from typing import Any
 
+from . import changes
 from . import pingrules
 from . import prompt as P
 from . import tasteful
-from .db import Actor, Conflict, Invalid, NotFound, iso, jdump, jload
+from .db import SYSTEM, Actor, Conflict, Invalid, NotFound, iso, jdump, jload
 from .mailbox import mail_list
 from .tasks import AGENTS, TOOL_NAME
 
@@ -128,9 +129,12 @@ class Agents:
     def agent(self, ref: Any, deleted: bool | None = False) -> dict[str, Any]:
         return self.agent_out(self.agent_row(ref, deleted))
 
-    def agents(self, deleted: bool = False) -> list[dict[str, Any]]:
-        rows = self.db.q("SELECT * FROM agents WHERE (deleted_at IS NOT NULL)=? ORDER BY "
-                         + ("deleted_at DESC" if deleted else "id"), (int(deleted),))
+    def agents(self, deleted: bool = False, start: str | None = None, end: str | None = None,
+               by: str | None = None) -> list[dict[str, Any]]:
+        extra, eargs = changes.within(self, start, end, by, "created_at", "updated_at")
+        cond = (" AND " + " AND ".join(extra)) if extra else ""
+        rows = self.db.q("SELECT * FROM agents WHERE (deleted_at IS NOT NULL)=?" + cond + " ORDER BY "
+                         + ("deleted_at DESC" if deleted else "id"), (int(deleted), *eargs))
         return [self.agent_out(r) for r in rows]
 
     def runner_for(self, r: dict[str, Any]) -> bool:
@@ -280,7 +284,7 @@ class Agents:
                 (slug, *cols.values(), t, t),
             ).lastrowid
             self.log(a, "agent.create", f"agent:{aid}", f"Created the agent “{fields['name']}”",
-                     {"op": "agent.trash", "agent": aid})
+                     {"op": "agent.trash", "agent": aid}, kind="pingbuddy.agent.created", title=fields["name"])
             self.agent_turn(self.agent_row(aid), "setup", "", sender=a.who)
         self._changed_agent(aid)
         return self.agent(aid)
@@ -305,7 +309,8 @@ class Agents:
             with self.db.tx():
                 self._agent_write(row["id"], cols)
                 self.log(a, "agent.update", f"agent:{row['id']}", f"Changed {', '.join(names)} of “{row['name']}”",
-                         {"op": "agent.set", "agent": row["id"], "cols": undo_cols})
+                         {"op": "agent.set", "agent": row["id"], "cols": undo_cols},
+                         kind="pingbuddy.agent.updated", title=changed.get("name", row["name"]))
             self._changed_agent(row["id"])
         return self.agent(row["id"])
 
@@ -313,15 +318,15 @@ class Agents:
         t = self.now()
         self.db.x("UPDATE agents SET deleted_at=?, updated_at=? WHERE id=?", (t, t, row["id"]))
         for r in self.db.q("SELECT id FROM runs WHERE agent_id=? AND status='queued'", (row["id"],)):
-            self.db.x("UPDATE runs SET status='cancelled', finished_at=? WHERE id=?", (t, r["id"]))
-            self.bus.publish({"type": "run.finished", "id": r["id"]})
+            self.db.x("UPDATE runs SET status='cancelled', finished_at=?, change_logged=1 WHERE id=?", (t, r["id"]))
+            self._pub({"type": "run.finished", "id": r["id"]})
 
     def delete_agent(self, a: Actor, ref: Any) -> None:
         row = self.agent_row(ref)
         with self.db.tx():
             self._trash_agent(row)
             self.log(a, "agent.delete", f"agent:{row['id']}", f"Moved the agent “{row['name']}” to the trash",
-                     {"op": "agent.restore", "agent": row["id"]})
+                     {"op": "agent.restore", "agent": row["id"]}, kind="pingbuddy.agent.deleted", title=row["name"])
         self._changed_agent(row["id"])
 
     def restore_agent(self, a: Actor, ref: Any) -> dict[str, Any]:
@@ -329,7 +334,7 @@ class Agents:
         with self.db.tx():
             self.db.x("UPDATE agents SET deleted_at=NULL, updated_at=? WHERE id=?", (self.now(), row["id"]))
             self.log(a, "agent.restore", f"agent:{row['id']}", f"Restored the agent “{row['name']}” from the trash",
-                     {"op": "agent.trash", "agent": row["id"]})
+                     {"op": "agent.trash", "agent": row["id"]}, kind="pingbuddy.agent.restored", title=row["name"])
         self._changed_agent(row["id"])
         return self.agent(row["id"])
 
@@ -338,7 +343,8 @@ class Agents:
         with self.db.tx():
             self._agent_write(row["id"], {"session_id": ""})
             self.log(a, "agent.new_session", f"agent:{row['id']}", f"Started a new conversation with “{row['name']}”",
-                     {"op": "agent.set", "agent": row["id"], "cols": {"session_id": row["session_id"]}})
+                     {"op": "agent.set", "agent": row["id"], "cols": {"session_id": row["session_id"]}},
+                     kind="pingbuddy.agent.updated", title=row["name"])
         self._changed_agent(row["id"])
         return self.agent(row["id"])
 
@@ -368,10 +374,12 @@ class Agents:
             raise Invalid("Write a message of 1 to 20,000 characters.")
         if not row["enabled"]:
             raise Conflict("This agent is turned off.")
-        run = self.agent_turn(row, "message", text, sender=a.who)
-        if run is None:
-            raise Conflict(self.cap_text(row))
-        self.log(a, "agent.message", f"run:{run['id']}", f"Sent “{row['name']}” a message")
+        with self.db.tx():
+            run = self.agent_turn(row, "message", text, sender=a.who)
+            if run is None:
+                raise Conflict(self.cap_text(row))
+            self.log(a, "agent.message", f"run:{run['id']}", f"Sent “{row['name']}” a message",
+                     kind="pingbuddy.agent.messaged", title=row["name"])
         return run
 
     def undo_change(self, a: Actor, ref: Any, commit: str, chat_id: str = "") -> dict[str, Any]:
@@ -382,8 +390,10 @@ class Agents:
             raise Invalid("Name the change by its commit.")
         if not row["enabled"]:
             raise Conflict("This agent is turned off.")
-        run = self.agent_turn(row, "undo", commit, chat_id=chat_id, sender=a.who)
-        self.log(a, "agent.undo", f"run:{run['id']}", f"Asked “{row['name']}” to undo {commit[:7]}")
+        with self.db.tx():
+            run = self.agent_turn(row, "undo", commit, chat_id=chat_id, sender=a.who)
+            self.log(a, "agent.undo", f"run:{run['id']}", f"Asked “{row['name']}” to undo {commit[:7]}",
+                     kind="pingbuddy.agent.undone", title=row["name"])
         return run
 
     def stop_agent(self, a: Actor, agent: dict[str, Any], chat_id: str) -> None:
@@ -439,8 +449,8 @@ class Agents:
                 ).lastrowid
             row = self.db.one("SELECT * FROM runs WHERE id=?", (rid,))
             self.db.x("UPDATE runs SET prompt=? WHERE id=?", (self._prompt(row, None), rid))
-        self.bus.publish({"type": "run.queued", "id": rid})
-        self.bus.publish({"type": "agent.changed", "id": agent["id"]})
+        self._pub({"type": "run.queued", "id": rid})
+        self._pub({"type": "agent.changed", "id": agent["id"]})
         return self.run(rid)
 
     def turn_prompt(self, run: dict[str, Any], agent: dict[str, Any], workdir: str) -> str:
@@ -531,9 +541,11 @@ class Agents:
                 self.db.x("UPDATE runs SET mails=? WHERE id=?", (r["mails"], again["id"]))
 
     def clean_agent_trash(self, cutoff: float) -> int:
-        gone = [r["id"] for r in self.db.q("SELECT id FROM agents WHERE deleted_at IS NOT NULL AND deleted_at<?",
-                                           (cutoff,))]
-        for aid in gone:
-            self.db.x("UPDATE tasks SET agent_id=NULL WHERE agent_id=?", (aid,))
-            self.db.x("DELETE FROM agents WHERE id=?", (aid,))
+        with self.db.tx():
+            gone = self.db.q("SELECT id, name FROM agents WHERE deleted_at IS NOT NULL AND deleted_at<?", (cutoff,))
+            for a in gone:
+                self.db.x("UPDATE tasks SET agent_id=NULL WHERE agent_id=?", (a["id"],))
+                self.db.x("DELETE FROM agents WHERE id=?", (a["id"],))
+                self.log(SYSTEM, "agent.purged", f"agent:{a['id']}", f"Deleted the agent “{a['name']}” for good",
+                         kind="pingbuddy.agent.purged", title=a["name"], quiet=True)
         return len(gone)

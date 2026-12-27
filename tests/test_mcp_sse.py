@@ -37,7 +37,7 @@ def ok(live, key, name, **args):
 
 def test_mcp_tools_by_scope(live):
     read = {"overview", "list_tasks", "get_task", "list_runs", "get_run", "next_runs", "list_agents", "get_agent",
-            "list_pings"}  # contract 1.3
+            "list_pings", "changes"}  # contract 1.3 + changes
     write = {"create_task", "update_task", "delete_task", "run_now", "pause_task", "resume_task", "stop_run", "reply",
              "create_agent", "update_agent", "message_agent", "new_session",  # agent tools: contract 1.1
              "undo_change",  # contract 1.2
