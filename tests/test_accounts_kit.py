@@ -344,6 +344,18 @@ def test_connecting_from_the_settings(app, sso):
     assert c.delete(f"{A}/auth/sso").status_code == 200 and me(c)["sso"] is False
 
 
+def test_an_agent_key_in_the_cookie_connects_nothing(app, sso):
+    if setup.KEY is None:
+        pytest.skip("this app has no agent keys")
+    c = sign_up(app, "owner@example.com")
+    key, thief = key_of(c), browser(app)
+    for name in dict(c.cookies):
+        thief.cookies.set(name, key)
+    for more in ({}, {"Authorization": "Bearer nothing"}, {"Authorization": f"Bearer {key}"}):
+        assert thief.get(f"{A}/auth/sso/start", params={"connect": 1}, headers=more).status_code == 403
+    assert me(c)["sso"] is False
+
+
 def test_a_switched_off_account_stays_out(app, sso):
     owner, c = sign_up(app, "owner@example.com"), browser(app)
     go(sso, c, person("mira"))

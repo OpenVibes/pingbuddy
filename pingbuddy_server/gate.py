@@ -61,7 +61,7 @@ class Gate:
         self.app, self.people, self.check, self.cookie, self.guarded, self.mcp = app, people, check, cookie, guarded, mcp
         self.rules = [(m, _pattern(p), need) for m, p, need in rules]
         self.tools, self.streams = tools or {}, tuple(_pattern(s) for s in streams)
-        self.is_key = is_key or (lambda token: token.get("kind") != sessions)
+        self.sessions, self.is_key = sessions, is_key or (lambda token: token.get("kind") != sessions)
         known = {*people.ids, OPEN, ANY, ADMIN}
         for need in [r[2] for r in self.rules] + list(self.tools.values()):
             wrong = {need} - known if isinstance(need, str) else set(need) - set(people.ids)
@@ -99,6 +99,12 @@ class Gate:
     def key_off(self, user: dict[str, Any], token: dict[str, Any]) -> bool:
         return "agents" in self.people.ids and self.is_key(token) and not self.people.can(user, "agents")
 
+    def key_in_cookie(self, conn: HTTPConnection) -> bool:
+        """Anything but a session (an agent's key, a computer's) where a session belongs. With it somebody could connect a single sign-on account of their own to the key's owner."""
+        raw = conn.cookies.get(self.cookie) if self.cookie else None
+        got = self.check(raw) if raw else None
+        return bool(got) and got[1].get("kind") != self.sessions
+
     def who(self, conn: HTTPConnection) -> Any:
         h = conn.headers.get("authorization") or ""
         return self.check(h[7:].strip() if h.lower().startswith("bearer ") else conn.cookies.get(self.cookie))
@@ -110,6 +116,8 @@ class Gate:
         if path == self.mcp or path.startswith(self.mcp + "/"):
             return await self._mcp(scope, receive, send, conn)
         need = self.rule(scope.get("method", "WEBSOCKET"), path)
+        if "/auth/sso/" in path and await asyncio.to_thread(self.key_in_cookie, conn):
+            return await self._refuse(scope, receive, send, 403, "A key can't sign anybody in.")
         if need is None or need == OPEN:
             return await self.app(scope, receive, send)
         got = await asyncio.to_thread(self.who, conn)
