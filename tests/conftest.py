@@ -1,3 +1,8 @@
+import sys
+from pathlib import Path as _Path
+
+sys.path.insert(0, str(_Path(__file__).parent))       # accounts_setup.py and sso_fake.py are imported by name
+
 import json
 import socket
 import threading

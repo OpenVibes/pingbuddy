@@ -1,10 +1,12 @@
-"""`pingbuddy` CLI: serve, demo, create-key, reset-password."""
+"""`pingbuddy` CLI: serve, demo, admin, create-key, reset-password."""
 
 from __future__ import annotations
 
 import argparse
 import secrets
 import sys
+
+from . import people as accounts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--scope", choices=("full", "read", "runner"), default="full")
     rp = sub.add_parser("reset-password", help="set a new random password for an account and print it")
     rp.add_argument("--email", required=True)
+    accounts.add_command(sub)
     a = p.parse_args(argv)
 
     from .config import Settings
@@ -46,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     st = Settings.from_env()
     st.data.mkdir(parents=True, exist_ok=True)
     auth = Auth(DB(st.data / "pingbuddy.sqlite"))
+    if a.cmd == "admin":
+        return accounts.run_command(a, auth.people, auth.set_password)
     user = auth.find_user(a.email)
     if not user:
         print(f"No account with the email {a.email}.", file=sys.stderr)

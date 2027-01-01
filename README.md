@@ -104,7 +104,7 @@ cd pingbuddy
 docker compose -f server/docker-compose.yml up -d --build
 ```
 
-Open `http://my-server:8750/app/` and make your account (the password needs 10 characters or more). The first account owns the place, and sign-up closes behind it. Then make a **runner** key in Settings.
+Open `http://my-server:8750/app/` and make your account (the password needs 10 characters or more). The first account owns the server and is an admin; anybody else can sign up too, with nothing switched on until an admin allows it under Settings, People. Then make a **runner** key in Settings.
 
 **2. The runner**, on the computer that has your agents. It is one file, Python 3.9 or newer, nothing else to install, Linux or macOS. Read [Safety first](#safety-first) before this step.
 
@@ -130,10 +130,25 @@ All optional, in `server/.env` (start from `server/.env.example`):
 | `PINGBUDDY_BIND`, `PINGBUDDY_PORT` | `0.0.0.0`, `8750` | Address and port it listens on |
 | `PINGBUDDY_TZ` | `UTC` | The time zone of every schedule |
 | `PINGBUDDY_PUBLIC_URL` | empty | Your address, for links in mails |
-| `PINGBUDDY_REGISTRATION` | `closed` | `open` lets more people sign up after the first |
+| `PINGBUDDY_REGISTRATION` | `open` | `closed` stops new accounts (also by single sign-on) |
+| `SSO_URL`, `SSO_CLIENT_ID`, `SSO_CLIENT_SECRET`, `SSO_NAME` | off | Single sign-on (OpenID Connect), e.g. Latchwell; `PINGBUDDY_SSO_*` also works |
 | `PINGBUDDY_HISTORY_DAYS` | `90` | How long runs are kept; the last 20 of each task always stay |
 | `PINGBUDDY_SESSION_DAYS` | `30` | How long you stay signed in |
 | `PINGBUDDY_DATA` | `/data` | Folder of the database and `secret.key` |
+
+### Accounts
+
+The first account is the owner and may do everything. Anybody else can sign up with an email and password (or single sign-on when `SSO_URL` is set) and starts as an ordinary member with no features switched on until an admin enables them under **Settings → People**:
+
+| Feature | Covers | New accounts |
+|---|---|---|
+| `see` | Tasks, runs, schedules, pings, digests, activity and live updates | off |
+| `run` | Make, change, start and stop tasks and agents (runs coding agents on the owner's computer; full access) | off |
+| `agents` | Create, list and revoke agent API keys (`pbk_…`) | off |
+
+Runner keys, webhook links (`/api/v1/events/…`) and runner heartbeats have their own secrets and keep working as before. Runner settings, creating runner keys, mail/link settings and mailing digests are for admins. API keys cannot change passwords, manage single sign-on or manage keys.
+
+From the server, `pingbuddy admin` lists accounts, promotes or demotes admins, changes what a person may use (`allow`), blocks/unblocks, resets passwords, links single sign-on, or hands ownership to another account (`give`).
 
 ### Runner settings
 

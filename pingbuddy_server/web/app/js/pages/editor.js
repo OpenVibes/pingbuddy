@@ -5,6 +5,7 @@ import { runNow } from "./tasks.js";
 import { AGENTS, statusChip } from "../parts.js";
 import { day, clock, until, next } from "../time.js";
 import { loadAgents } from "../agentparts.js";
+import { may } from "../signin.js";
 
 const OVERLAP = [
   ["skip", "Skip the new run"],
@@ -88,7 +89,7 @@ function previewList() {
   };
 }
 
-function eventBox(task, onTask) {
+function eventBox(task, onTask, canRun) {
   const box = h("div.event-box");
   const draw = (t) => {
     const url = t.event_url ? location.origin + t.event_url : "";
@@ -100,15 +101,17 @@ function eventBox(task, onTask) {
             snippet(url),
             h("span.label", {}, "Try it"),
             snippet(`curl -fsS -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"note": "hello from curl"}'`),
-            h(
-              "div.actions",
-              {},
-              button("Replace link", async () => draw(onTask(await post(`/tasks/${t.id}/event-token`))), "small"),
-              button("Remove link", async () => draw(onTask(await del(`/tasks/${t.id}/event-token`))), "quiet small danger"),
-            ),
+            canRun
+              ? h(
+                  "div.actions",
+                  {},
+                  button("Replace link", async () => draw(onTask(await post(`/tasks/${t.id}/event-token`))), "small"),
+                  button("Remove link", async () => draw(onTask(await del(`/tasks/${t.id}/event-token`))), "quiet small danger"),
+                )
+              : null,
           ]
-        : h("div.actions", {}, button("Make a link", async () => draw(onTask(await post(`/tasks/${t.id}/event-token`))), "small")),
-      ].flat(),
+        : canRun ? h("div.actions", {}, button("Make a link", async () => draw(onTask(await post(`/tasks/${t.id}/event-token`))), "small")) : null,
+      ].flat().filter(Boolean),
     );
   };
   draw(task);
@@ -139,6 +142,7 @@ function pingTargets(runners, current, onRunner) {
 
 export async function editor(arg, ctx) {
   const isNew = !arg || arg === "new";
+  const canRun = may(ctx.user, "run");
   const [task, { runners }, owners] = await Promise.all([isNew ? null : get("/tasks/" + arg), get("/runners"), loadAgents()]);
   const v = { ...DEFAULTS, ...(task || {}) };
   if (isNew && ctx.query.get("agent")) v.agent_id = Number(ctx.query.get("agent"));
@@ -363,55 +367,57 @@ export async function editor(arg, ctx) {
           h("div.two", {}, field("Retries", retries, "0 to 3"), field("Retry after (min)", retryDelay)),
           h("div.two", {}, field("Mail me", notify), field("Mail priority", priority)),
         ),
-        isNew ? null : panel("Event link", eventBox(task, (t) => t)),
+        isNew ? null : panel("Event link", eventBox(task, (t) => t, canRun)),
       ),
     ),
-    h(
-      "div.savebar",
-      {},
-      err,
-      state,
-      h(
-        "div.actions",
-        {},
-        isNew
-          ? null
-          : button(
-              "Delete",
-              async () => {
-                await del("/tasks/" + task.id);
-                toast("Moved “" + task.title + "” to the trash.", {
-                  label: "Undo",
-                  run: async () => {
-                    await post(`/tasks/${task.id}/restore`);
-                    go("task/" + task.id);
+    canRun
+      ? h(
+          "div.savebar",
+          {},
+          err,
+          state,
+          h(
+            "div.actions",
+            {},
+            isNew
+              ? null
+              : button(
+                  "Delete",
+                  async () => {
+                    await del("/tasks/" + task.id);
+                    toast("Moved “" + task.title + "” to the trash.", {
+                      label: "Undo",
+                      run: async () => {
+                        await post(`/tasks/${task.id}/restore`);
+                        go("task/" + task.id);
+                      },
+                    });
+                    go("tasks");
                   },
-                });
-                go("tasks");
+                  "quiet danger",
+                ),
+            button(
+              isNew ? "Save and run" : "Run now",
+              async () => {
+                const t = isNew || dirtyCheck() ? await save() : task;
+                await runNow(t);
+                if (isNew) go("task/" + t.id);
               },
-              "quiet danger",
+              "",
             ),
-        button(
-          isNew ? "Save and run" : "Run now",
-          async () => {
-            const t = isNew || dirtyCheck() ? await save() : task;
-            await runNow(t);
-            if (isNew) go("task/" + t.id);
-          },
-          "",
-        ),
-        button(
-          "Save",
-          async () => {
-            const t = await save();
-            toast(isNew ? "Task made." : "Saved.");
-            if (isNew) go("task/" + t.id);
-          },
-          "primary",
-          { title: "Save (Ctrl+S)" },
-        ),
-      ),
-    ),
+            button(
+              "Save",
+              async () => {
+                const t = await save();
+                toast(isNew ? "Task made." : "Saved.");
+                if (isNew) go("task/" + t.id);
+              },
+              "primary",
+              { title: "Save (Ctrl+S)" },
+            ),
+          ),
+        )
+      : null,
   );
   form.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {

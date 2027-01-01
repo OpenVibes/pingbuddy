@@ -1,6 +1,8 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from .sso import SsoSettings
 
 
 @dataclass
@@ -9,10 +11,11 @@ class Settings:
     bind: str = "0.0.0.0"
     port: int = 8750
     tz: str = "UTC"
-    registration: str = "closed"
+    registration: str = "open"
     public_url: str = ""
     history_days: int = 90
     session_days: int = 30
+    sso: SsoSettings = field(default_factory=SsoSettings)
     # Not read from the environment: knobs for tests and the demo.
     run_background: bool = True
     next_wait: float = 25.0
@@ -27,4 +30,6 @@ class Settings:
             raw = os.getenv("PINGBUDDY_" + name.upper())
             if raw is not None and raw != "":
                 setattr(st, name, type(getattr(st, name))(raw))
+        st.registration = st.registration.strip().lower()
+        st.sso = SsoSettings.from_env("PINGBUDDY", "pingbuddy")
         return st

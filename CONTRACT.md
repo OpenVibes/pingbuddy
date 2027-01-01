@@ -51,19 +51,30 @@ Auth: `Authorization: Bearer pbs_…|pbk_…` or the HttpOnly SameSite=Strict co
 ## Accounts
 
     GET /health P -> {app:"pingbuddy",version:s,ok:b}
-    GET /auth/state P -> {needs_owner:b,registration_open:b}
+    GET /auth/state P -> {needs_owner:b,registration_open:b,approval:b,sso:{name:s,start:s}|null}
     POST /auth/register P {email:s,password:s,name?:s} -> {user:User,token:s}
     POST /auth/login P {email:s,password:s,device?:s} -> {user:User,token:s}
     GET /auth/me -> {user:User}
-    PATCH /auth/me {name?:s} -> {user:User}
+    PATCH /auth/me {name?:s} -> {user:User}          session only
     POST /auth/logout {} -> OK
-    POST /auth/logout-all {} -> OK          revokes every session and key of the account
-    POST /auth/password {current:s,new:s} -> OK
-    GET /keys -> {keys:Key[]}
-    POST /keys {name?:s,scope?:full|read|runner} -> {key:Key,token:s}
-    DELETE /keys/{id} -> OK
+    POST /auth/logout-all {} -> OK          session only; revokes every session and key of the account
+    POST /auth/password {current?:s,new:s} -> OK      session only; current omitted when has_password is false
+    GET /auth/sso/start P -> 302 to provider
+    GET /auth/sso/callback P -> HTML page or phone redirect
+    POST /auth/sso/connect P -> connects an existing account after password check
+    POST /auth/sso/finish P {code:s,verifier:s,device?:s} -> {user:User,token:s}
+    DELETE /auth/sso -> OK                  session only
+    GET /keys -> {keys:Key[]}               session only; needs `agents`
+    POST /keys {name?:s,scope?:full|read|runner} -> {key:Key,token:s}   session only; `runner` needs admin
+    DELETE /keys/{id} -> OK                 session only; needs `agents`
+    GET /users -> {users,features,signup}   admin only
+    PATCH /users/{id} {role?,status?,features?} -> {users,features,signup}   admin only
+    DELETE /users/{id} -> {users,features,signup}   admin only
+    POST /users/{id}/sign-out {device?} -> {users,features,signup}   admin only
+    POST /users/{id}/password -> {password:s,users,features,signup}   admin only
+    PUT /signup {approve?,features?} -> {approve:b,features:s[]}   admin only
 
-Passwords: at least 10 characters (the single source; every client shows this number). The first account is the owner; registration then closes unless `PINGBUDDY_REGISTRATION=open`. The workspace (tasks, runs) is shared by the accounts on the server; only the owner changes Settings.
+Passwords: at least 10 characters (the single source; every client shows this number). The first account is the owner; registration stays open unless `PINGBUDDY_REGISTRATION=closed`. New accounts start with no features (`see`, `run`, `agents`) until an admin enables them under Settings, People. The workspace (tasks, runs) is shared by accounts with `see`; `run` is full access because tasks run coding agents on the owner's computer. Runner settings, creating runner keys, mail/link settings and mailing digests are for admins. API keys cannot change passwords, manage single sign-on or manage keys. `User` includes `role`, `admin`, `status`, `features`, `sso` and `has_password`.
 
 ## Tasks and schedules
 

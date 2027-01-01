@@ -311,6 +311,8 @@ def test_auth_and_scope_on_changes_and_lists(tmp_path, clock):
         mem = c.post(API + "/auth/register", json={"email": "m@example.com", "password": "member-pass-1", "name": "Mem"}).json()
         mem_h = bearer(mem["token"])
         c.cookies.clear()
+        assert c.get(API + "/changes", headers=mem_h).status_code == 403       # a newcomer sees nothing until an admin lets them in
+        assert c.patch(f"{API}/users/{mem["user"]["id"]}", json={"features": ["see"]}, headers=owner_h).status_code == 200
 
         # Unauthenticated -> 401
         assert c.get(API + "/changes").status_code == 401

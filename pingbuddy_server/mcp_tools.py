@@ -221,8 +221,8 @@ class Tools:
     def call(self, token: dict[str, Any], name: str, arguments: dict[str, Any] | None) -> Any:
         if name in WRITE and token["scope"] != "full":
             raise Forbidden("Use a full API key to change things.")
-        if name in OWNER and token.get("role") != "owner":
-            raise Forbidden("Only the owner can change settings.")
+        if name in OWNER:
+            self.app.state.people.need_admin(token["user"])
         spec = READ.get(name) or WRITE.get(name)
         if not spec:
             raise Invalid("Unknown tool.")
@@ -373,7 +373,7 @@ def create_mcp(app: Any) -> tuple[dict[str, FastMCP], Any]:
             detail = "Use a full or read pbk_ key." if got else "Send a Bearer pbk_ key."
             await JSONResponse({"detail": detail}, status_code=403 if got else 401)(scope, receive, send)
             return
-        reset = caller.set(got[1] | {"role": got[0]["role"]})
+        reset = caller.set(got[1] | {"role": got[0]["role"], "user": got[0]})
         try:
             await targets[got[1]["scope"]](dict(scope, path="/", raw_path=b"/", root_path=""), receive, send)
         finally:

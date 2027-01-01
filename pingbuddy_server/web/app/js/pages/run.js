@@ -4,6 +4,7 @@ import { statusChip, eventsAfter, eventNode, replyBox, agentLine, ACTIVE, TRIGGE
 import { when, duration, ago } from "../time.js";
 import { markdown } from "../md.js";
 import { agentMap, runTitle } from "../agentparts.js";
+import { may } from "../signin.js";
 
 const fact = (label, value) => (value === null || value === undefined || value === "" ? null : h("div.fact", {}, h("dt", {}, label), h("dd", {}, value)));
 
@@ -141,14 +142,15 @@ export async function run(arg, ctx) {
     fact("Exit code", r.exit_code != null && r.exit_code !== 0 ? String(r.exit_code) : null),
   );
 
+  const canRun = may(ctx.user, "run");
   const actions = [
-    going
+    canRun && going
       ? button("Stop", async () => {
           await post(`/runs/${id}/stop`);
           toast(r.status === "queued" ? "Cancelled." : "Asked the runner to stop it.");
         })
       : null,
-    !going
+    canRun && !going
       ? button("Retry", async () => {
           const n = await post(`/runs/${id}/retry`);
           toast(`Run #${n.number} queued.`);
@@ -156,8 +158,8 @@ export async function run(arg, ctx) {
         })
       : null,
     agent ? link("Open chat", "agent/" + encodeURIComponent(agent.slug), "btn") : null,
-    !r.agent_id && ["done", "failed"].includes(r.status) && r.session_id && !follow ? button("Reply", () => followUp(r)) : null,
-    !going && r.session_id && RESUMABLE.includes(r.agent) ? button("Continue", () => continueDialog(r)) : null,
+    canRun && !r.agent_id && ["done", "failed"].includes(r.status) && r.session_id && !follow ? button("Reply", () => followUp(r)) : null,
+    canRun && !going && r.session_id && RESUMABLE.includes(r.agent) ? button("Continue", () => continueDialog(r)) : null,
   ];
 
   const ask =
@@ -169,7 +171,7 @@ export async function run(arg, ctx) {
           h("p.question", {}, r.question),
           r.reply
             ? h("p.answered", {}, h("span.muted", {}, "You answered: "), r.reply, follow ? [" · ", link("follow-up run #" + follow.number, "run/" + follow.id, "inline-link")] : null)
-            : replyBox(r, (next) => go(agent ? "agent/" + encodeURIComponent(agent.slug) : "run/" + next.id), agent),
+            : canRun ? replyBox(r, (next) => go(agent ? "agent/" + encodeURIComponent(agent.slug) : "run/" + next.id), agent) : null,
         )
       : null;
 

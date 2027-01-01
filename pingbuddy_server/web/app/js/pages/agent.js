@@ -7,6 +7,7 @@ import { pingsetLine, mailboxLine } from "./agents.js";
 import { agentEditor } from "./agentedit.js";
 import { when, ago, next, duration } from "../time.js";
 import { markdown } from "../md.js";
+import { may } from "../signin.js";
 
 const PAGE = 30;
 const TAIL = 6;
@@ -31,14 +32,14 @@ async function undoChange(a, commit) {
   toast("Undoing it: the undo runs next in the queue.");
 }
 
-function notes(r, a) {
+function notes(r, a, canRun) {
   if (r.trigger === "undo") return [];
   const out = [];
   if (r.changed?.includes("AGENT.md")) out.push("Instructions updated");
   if (r.changed?.includes("MEMORY.md")) out.push("Memory updated");
   const commit = r.commit ? " · " + r.commit.slice(0, 7) : "";
   return out.map((n) =>
-    h("div.chat-note", {}, n + commit, r.commit ? button("Undo", () => undoChange(a, r.commit), "quiet small undo") : null),
+    h("div.chat-note", {}, n + commit, canRun && r.commit ? button("Undo", () => undoChange(a, r.commit), "quiet small undo") : null),
   );
 }
 
@@ -105,7 +106,7 @@ function agentBubble(r, a, ctx) {
   );
 }
 
-function turn(r, a, ctx) {
+function turn(r, a, ctx, canRun) {
   const meta = [
     when(r.finished_at || r.started_at || r.created_at),
     r.duration_s != null ? duration(r.duration_s) : null,
@@ -115,20 +116,20 @@ function turn(r, a, ctx) {
     {},
     youBubble(r),
     agentBubble(r, a, ctx),
-    notes(r, a),
+    notes(r, a, canRun),
     h("div.turn-meta", {}, link("Turn #" + r.number, "run/" + r.id, "inline-link"), meta.length ? " · " + meta.join(" · ") : ""),
   );
 }
 
 // Runs come newest first; the chat reads oldest first, with a divider where the conversation changed.
-function chatNodes(runs, a, ctx) {
+function chatNodes(runs, a, ctx, canRun) {
   const nodes = [];
   let session = null;
   for (const r of [...runs].reverse()) {
     const chatTurn = ["message", "press", "setup", "mail", "continue"].includes(r.trigger);
     if (chatTurn && r.session_id && session && r.session_id !== session) nodes.push(h("div.chat-divider", {}, h("span", {}, "New conversation")));
     if (chatTurn && r.session_id) session = r.session_id;
-    nodes.push(turn(r, a, ctx));
+    nodes.push(turn(r, a, ctx, canRun));
   }
   return nodes;
 }
@@ -159,7 +160,7 @@ function composer(a) {
 }
 
 // The last commits of the agent's folder, newest first, each with Undo.
-function history(a, items) {
+function history(a, items, canRun) {
   if (!items?.length) return h("p.muted", {}, "No changes yet. Each turn that changes a file is one entry.");
   return h(
     "div.ptasks.history",
@@ -168,7 +169,7 @@ function history(a, items) {
       h(
         "div.ptask.hitem",
         {},
-        h("div.hitem-head", {}, h("strong", {}, c.subject || c.commit.slice(0, 7)), button("Undo", () => undoChange(a, c.commit), "quiet small")),
+        h("div.hitem-head", {}, h("strong", {}, c.subject || c.commit.slice(0, 7)), canRun ? button("Undo", () => undoChange(a, c.commit), "quiet small") : null),
         h("span.fine", {}, [h("code", {}, c.commit.slice(0, 7)), c.at ? " · " + ago(c.at) : "", c.files?.length ? " · " + c.files.join(", ") : ""]),
       ),
     ),
@@ -179,13 +180,14 @@ function fact(label, value) {
   return value ? h("div.fact", {}, h("dt", {}, label), h("dd", {}, value)) : null;
 }
 
-function profile(a, tasks) {
+function profile(a, tasks, canRun) {
   const p = a.profile || {};
   const skills = p.skills?.length ? p.skills : a.skills || [];
   const changeInstructions = () => {
     tab = "chat";
     document.querySelector(".agent-layout")?.classList.remove("show-profile");
     const box = document.querySelector("#agent-msg");
+    if (!box) return;
     box.value = "Change your instructions: ";
     box.dispatchEvent(new Event("input"));
     box.focus();
@@ -197,11 +199,11 @@ function profile(a, tasks) {
     h(
       "section.panel.pcard",
       {},
-      h("div.section-head.tight", {}, h("h2", {}, "Instructions"), h("div.actions", {}, button("Change instructions", changeInstructions, "quiet small"))),
+      h("div.section-head.tight", {}, h("h2", {}, "Instructions"), h("div.actions", {}, canRun ? button("Change instructions", changeInstructions, "quiet small") : null)),
       p.instructions ? h("div.md.scrollbox", {}, markdown(p.instructions)) : h("p.muted", {}, "Written by the setup turn."),
     ),
     h("section.panel.pcard", {}, h("h2", {}, "Memory"), memoryList(p.memory)),
-    h("section.panel.pcard", {}, h("h2", {}, "History"), history(a, p.history)),
+    h("section.panel.pcard", {}, h("h2", {}, "History"), history(a, p.history, canRun)),
     h(
       "section.panel.pcard",
       {},
@@ -227,7 +229,7 @@ function profile(a, tasks) {
     h(
       "section.panel.pcard",
       {},
-      h("div.section-head.tight", {}, h("h2", {}, "Scheduled tasks"), h("div.actions", {}, link("+ Task", "task/new?agent=" + a.id, "small-link"))),
+      h("div.section-head.tight", {}, h("h2", {}, "Scheduled tasks"), h("div.actions", {}, canRun ? link("+ Task", "task/new?agent=" + a.id, "small-link") : null)),
       tasks.length
         ? h(
             "div.ptasks",
@@ -271,6 +273,7 @@ export async function agent(arg, ctx) {
   ctx.refreshOn(["run.queued", "run.started", "run.finished"], (e) => runs.some((r) => r.id === e.id) || e.type === "run.queued");
   const mine = tasks.filter((t) => t.agent_id === a.id);
 
+  const canRun = may(ctx.user, "run");
   const log = h("div.chat");
   if (has_more) {
     let before = runs.at(-1).id;
@@ -278,13 +281,13 @@ export async function agent(arg, ctx) {
       const page = await get(`/runs?agent=${a.id}&limit=${PAGE}&before=${before}`);
       before = page.runs.at(-1)?.id ?? before;
       const y = document.body.scrollHeight - window.scrollY;
-      more.after(...chatNodes(page.runs, a, ctx));
+      more.after(...chatNodes(page.runs, a, ctx, canRun));
       if (!page.has_more) more.remove();
       window.scrollTo({ top: document.body.scrollHeight - y });
     }, "quiet small");
     log.append(h("div.more", {}, more));
   }
-  log.append(...(runs.length ? chatNodes(runs, a, ctx) : [empty("No turns yet. Say hello.")]));
+  log.append(...(runs.length ? chatNodes(runs, a, ctx, canRun) : [empty("No turns yet. Say hello.")]));
 
   const layout = h(
     "div.agent-layout",
@@ -313,8 +316,8 @@ export async function agent(arg, ctx) {
         ),
       ),
     ),
-    h("div.chat-col", {}, log, composer(a)),
-    profile(a, mine),
+    h("div.chat-col", {}, log, canRun ? composer(a) : null),
+    profile(a, mine, canRun),
   );
 
   // Show the newest turn: bring the end of the chat column (not of the page, which the profile can make longer) into view.
@@ -329,13 +332,15 @@ export async function agent(arg, ctx) {
     h("p.crumbs", {}, link("Agents", "agents", "inline-link")),
     title(
       h("span", {}, a.name),
-      link("Edit", "agent/" + encodeURIComponent(a.slug) + "/edit", "btn quiet"),
-      button("New conversation", () =>
-        confirmDialog("Start a new conversation?", `${a.name} keeps its instructions and memory, but the next message starts a fresh conversation.`, "New conversation", async () => {
-          await post(`/agents/${a.id}/new-session`);
-          toast("The next message starts a new conversation.");
-        }),
-      ),
+      canRun ? link("Edit", "agent/" + encodeURIComponent(a.slug) + "/edit", "btn quiet") : null,
+      canRun
+        ? button("New conversation", () =>
+            confirmDialog("Start a new conversation?", `${a.name} keeps its instructions and memory, but the next message starts a fresh conversation.`, "New conversation", async () => {
+              await post(`/agents/${a.id}/new-session`);
+              toast("The next message starts a new conversation.");
+            }),
+          )
+        : null,
     ),
     h("div.agent-head", {}, statusDot(a.status, a.status_line), a.role ? h("p.muted", {}, firstLine(a.role)) : null),
     layout,

@@ -3,6 +3,7 @@ import { statusChip, agentLine } from "../parts.js";
 import { get } from "../api.js";
 import { statusDot } from "../agentparts.js";
 import { ago } from "../time.js";
+import { may } from "../signin.js";
 
 export function pingsetLine(p) {
   if (p?.error) return h("span.bad", {}, "Pingset: " + p.error);
@@ -54,7 +55,7 @@ export async function agents(_, ctx) {
   ctx.refreshOn(["agent.changed", "run.started", "run.finished", "activity.undo"]);
   ctx.every(60000, refresh);
   return [
-    title("Agents", button("New agent", () => go("agent/new"), "primary")),
+    title("Agents", may(ctx.user, "run") ? button("New agent", () => go("agent/new"), "primary") : null),
     h("p.muted.lede", {}, "Helpers you chat with. Each keeps its own folder, memory and conversation."),
     list.length
       ? h("div.grid", {}, stagger(list.map(card)))

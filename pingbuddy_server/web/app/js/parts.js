@@ -134,7 +134,7 @@ export function replyBox(run, after, agent = null) {
   return h("div.reply", {}, box, h("div.actions", {}, button("Reply", send, "primary")));
 }
 
-export function needsYou(run, { open = true, agents = null } = {}) {
+export function needsYou(run, { open = true, agents = null, canRun = true } = {}) {
   const agent = run.agent_id ? agents?.get(run.agent_id) : null;
   return h(
     "article.ask",
@@ -154,6 +154,6 @@ export function needsYou(run, { open = true, agents = null } = {}) {
       ),
     ),
     h("p.question", {}, run.question || "The agent asked for your decision."),
-    replyBox(run, null, agent),
+    canRun ? replyBox(run, null, agent) : null,
   );
 }

@@ -3,10 +3,11 @@ import { h, button, link, section, empty, title, toast, go, stagger, refresh } f
 import { statusChip, runRow, needsYou, eventsAfter, tailLine, agentLine, TRIGGER } from "../parts.js";
 import { next, ago, day } from "../time.js";
 import { agentMap, ownerChip, runTitle } from "../agentparts.js";
+import { may } from "../signin.js";
 
 const TAIL = 6;
 
-function runningCard(r, ctx, agents) {
+function runningCard(r, ctx, agents, canRun) {
   const tail = h("div.tail", { "aria-live": "off" }, h("div.tail-line.k-info", {}, "Waiting for output…"));
   let last = 0;
   let busy = false;
@@ -49,14 +50,16 @@ function runningCard(r, ctx, agents) {
       "div.actions",
       {},
       link("Open run", "run/" + r.id, "btn quiet small"),
-      button(
-        "Stop",
-        async () => {
-          await post(`/runs/${r.id}/stop`);
-          toast("Asked the runner to stop it.");
-        },
-        "small",
-      ),
+      canRun
+        ? button(
+            "Stop",
+            async () => {
+              await post(`/runs/${r.id}/stop`);
+              toast("Asked the runner to stop it.");
+            },
+            "small",
+          )
+        : null,
     ),
   );
 }
@@ -91,7 +94,8 @@ export async function today(_, ctx) {
   const [t, agents] = await Promise.all([get("/today"), agentMap()]);
   ctx.refreshOn(["run.queued", "run.started", "run.finished", "task.changed", "task.deleted", "settings.changed", "runner.changed", "activity.undo", "agent.changed"]);
   ctx.every(30000, refresh);
-  const owner = ctx.user.role === "owner";
+  const admin = !!ctx.user.admin;
+  const canRun = may(ctx.user, "run");
   const online = t.runners.filter((r) => r.online);
 
   const banner = t.paused
@@ -99,7 +103,7 @@ export async function today(_, ctx) {
         "div.banner",
         { role: "status" },
         h("span", {}, h("strong", {}, "All runs are paused. "), "Nothing new starts until you resume; running ones go on."),
-        owner
+        admin
           ? button(
               "Resume",
               async () => {
@@ -113,12 +117,12 @@ export async function today(_, ctx) {
     : null;
 
   const needs = t.needs_you.length
-    ? [section("Needs you", h("span.count", {}, t.needs_you.length)), stagger(t.needs_you.map((r) => needsYou(r, { agents })))]
+    ? [section("Needs you", h("span.count", {}, t.needs_you.length)), stagger(t.needs_you.map((r) => needsYou(r, { agents, canRun })))]
     : null;
 
   const running = [
     section("Running now", t.running.length ? h("span.count", {}, t.running.length) : null),
-    t.running.length ? h("div.cards", {}, stagger(t.running.map((r) => runningCard(r, ctx, agents)))) : empty("Nothing is running."),
+    t.running.length ? h("div.cards", {}, stagger(t.running.map((r) => runningCard(r, ctx, agents, canRun)))) : empty("Nothing is running."),
   ];
 
   const recent = [
@@ -141,7 +145,7 @@ export async function today(_, ctx) {
           "div.panel",
           {},
           h("p.muted", {}, "No runner has checked in yet. A runner starts the agents on your computer."),
-          link("Make a runner key", "settings", "small-link"),
+          admin ? link("Make a runner key", "settings/account", "small-link") : null,
         ),
   ];
 
@@ -149,7 +153,7 @@ export async function today(_, ctx) {
     title(
       "Today",
       h("span.muted.date", {}, day(t.now)),
-      button("New task", () => go("task/new"), "primary", { title: "New task (n)" }),
+      canRun ? button("New task", () => go("task/new"), "primary", { title: "New task (n)" }) : null,
     ),
     banner,
     needs,

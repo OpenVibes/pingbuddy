@@ -69,8 +69,8 @@ export function pingRow(p) {
 
 export async function pings(_, ctx) {
   const [{ user }, s, list] = await Promise.all([get("/auth/me"), get("/settings"), get("/pings?limit=50")]);
-  const owner = user.role === "owner";
-  const disabled = !owner;
+  const admin = !!user.admin;
+  const disabled = !admin;
   const p = s.pings;
   ctx.refreshOn(["ping.new"]);
 
@@ -125,7 +125,7 @@ export async function pings(_, ctx) {
           const d = await get("/pings/digest/preview");
           dialog(d.subject, d.empty ? h("p.muted", {}, "Nothing happened in the last 24 hours.") : h("div.md.digest", {}, markdown(d.body)));
         }, "quiet"),
-        owner
+        admin
           ? button("Send now", async () => {
               const r = await post("/pings/digest/send");
               toast(r.ok ? "Digest sent." : r.error);
@@ -141,7 +141,7 @@ export async function pings(_, ctx) {
       "div.settings-grid",
       {},
       h("div.col", {}, routing),
-      h("div.col", {}, quiet, digest, owner ? null : h("p.muted", {}, "Only the owner changes these.")),
+      h("div.col", {}, quiet, digest, admin ? null : h("p.muted", {}, "Only an admin changes these.")),
     ),
     h(
       "section.panel.form-panel.wide",

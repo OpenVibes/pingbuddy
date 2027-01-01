@@ -10,7 +10,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .deps import COOKIE, CSRF_HEADER
 
 MB = 1 << 20
-OPEN = ("/api/v1/auth/login", "/api/v1/auth/register")
+OPEN = ("/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/sso/connect", "/api/v1/auth/sso/finish")
 WEBHOOK = "/api/v1/events/"
 WRITES = ("POST", "PUT", "PATCH", "DELETE")
 

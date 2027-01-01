@@ -66,15 +66,25 @@ def need_full(request: Request) -> Ctx:
     return c
 
 
+def need_session(request: Request) -> Ctx:
+    """A signed-in person, never an agent key (keys may not change passwords, SSO or keys)."""
+    c = current(request)
+    if c.token["kind"] != "session":
+        raise Forbidden("Sign in to do that. An API key can't.")
+    return c
+
+
 def need_owner(request: Request) -> Ctx:
     c = need_full(request)
-    if c.user["role"] != "owner":
-        raise Forbidden("Only the owner can change settings.")
+    request.app.state.people.need_admin(c.user)
     return c
 
 
 def need_runner(request: Request) -> Ctx:
     c = signed_in(request)
-    if c.scope not in ("runner", "full"):
-        raise Forbidden("Use a runner key.")
-    return c
+    if c.scope == "runner":
+        return c
+    if c.scope == "full":
+        request.app.state.people.need(c.user, "run")
+        return c
+    raise Forbidden("Use a runner key.")

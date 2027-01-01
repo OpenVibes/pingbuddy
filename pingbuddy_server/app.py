@@ -17,16 +17,18 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Mount, Route
 
-from . import __version__
+from . import __version__, access, people_routes
 from .auth import Auth
 from .bus import Bus
 from .config import Settings
 from .db import DB, PingError
+from .deps import COOKIE
+from .gate import Gate
 from .guard import Guard
 from .mcp_tools import create_mcp
 from .routes_agents import router as agents_router
 from .routes_api import router as api_router
-from .routes_auth import router as auth_router
+from .routes_auth import person, router as auth_router, single_sign_on
 from .routes_pings import router as pings_router
 from .routes_runner import router as runner_router
 from .workspace import Workspace
@@ -110,8 +112,12 @@ def create_app(settings: Settings | None = None, now: Callable[[], float] = time
     )
     app.state.settings, app.state.db, app.state.bus, app.state.ws = settings, db, bus, ws
     app.state.auth = Auth(db, settings.registration, settings.session_days)
+    people = app.state.people = app.state.auth.people
+    app.state.sso = single_sign_on(app)
 
     app.include_router(auth_router)
+    app.include_router(people_routes.router(people, person, app.state.auth.set_password))
+    app.include_router(app.state.sso.router())
     app.include_router(api_router)
     app.include_router(agents_router)
     app.include_router(pings_router)
@@ -139,6 +145,15 @@ def create_app(settings: Settings | None = None, now: Callable[[], float] = time
                             status_code=e.status_code, headers=getattr(e, "headers", None))
 
     app.add_middleware(Guard, fastapi_app=app)
+    app.add_middleware(
+        Gate,
+        people=people,
+        check=app.state.auth.check,
+        cookie=COOKIE,
+        rules=access.RULES,
+        tools=access.TOOLS,
+        streams=access.STREAMS,
+    )
 
     @app.middleware("http")
     async def _headers(request: Request, call_next):  # type: ignore[no-untyped-def]

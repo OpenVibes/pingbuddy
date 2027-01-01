@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 from pydantic import BaseModel
 
 from .auth import Auth
 from .db import NotFound
-from .deps import COOKIE, current, need_full
+from .deps import COOKIE, current, need_session
+from .sso import Hooks, Look, Sso
 
 router = APIRouter(prefix="/api/v1")
 
@@ -31,7 +32,7 @@ class MePatch(BaseModel):
 
 
 class PasswordIn(BaseModel):
-    current: str
+    current: str = ""
     new: str
 
 
@@ -51,13 +52,18 @@ def _session(request: Request, response: Response, user: dict[str, Any], device:
     response.set_cookie(
         COOKIE, raw, max_age=a.session_days * 86400, httponly=True, samesite="strict", path="/"
     )
-    return {"token": raw, "user": Auth.user_out(user)}
+    return {"token": raw, "user": a.user_out(user)}
 
 
 @router.get("/auth/state")
 def state(request: Request) -> dict[str, Any]:
     a = _auth(request)
-    return {"needs_owner": not a.has_users(), "registration_open": a.registration_open()}
+    return {
+        "needs_owner": not a.has_users(),
+        "registration_open": a.registration_open(),
+        "approval": a.people.signup["approve"],
+        "sso": request.app.state.sso.state(),
+    }
 
 
 @router.post("/auth/register")
@@ -83,7 +89,7 @@ def logout(request: Request, response: Response) -> dict[str, Any]:
 
 @router.post("/auth/logout-all")
 def logout_all(request: Request, response: Response) -> dict[str, Any]:
-    c = need_full(request)
+    c = need_session(request)
     _auth(request).revoke_all(c.uid)
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
@@ -91,19 +97,19 @@ def logout_all(request: Request, response: Response) -> dict[str, Any]:
 
 @router.get("/auth/me")
 def me(request: Request) -> dict[str, Any]:
-    return {"user": Auth.user_out(current(request).user)}
+    return {"user": _auth(request).user_out(current(request).user)}
 
 
 @router.patch("/auth/me")
 def patch_me(body: MePatch, request: Request) -> dict[str, Any]:
-    c = need_full(request)
+    c = need_session(request)
     user = _auth(request).rename(c.uid, body.name) if body.name is not None else c.user
-    return {"user": Auth.user_out(user)}
+    return {"user": _auth(request).user_out(user)}
 
 
 @router.post("/auth/password")
 def password(body: PasswordIn, request: Request) -> dict[str, Any]:
-    c = need_full(request)
+    c = need_session(request)
     keep = c.token["id"] if c.token["kind"] == "session" else None
     _auth(request).change_password(c.uid, body.current, body.new, keep)
     return {"ok": True}
@@ -111,20 +117,53 @@ def password(body: PasswordIn, request: Request) -> dict[str, Any]:
 
 @router.get("/keys")
 def keys(request: Request) -> dict[str, Any]:
-    c = current(request)
+    c = need_session(request)
     return {"keys": [Auth.key_out(t) for t in _auth(request).keys(c.uid)]}
 
 
 @router.post("/keys")
 def make_key(body: KeyIn, request: Request) -> dict[str, Any]:
-    c = need_full(request)
+    c = need_session(request)
+    if body.scope == "runner":
+        request.app.state.people.need_admin(c.user)
     raw, row = _auth(request).issue(c.uid, "key", body.name, body.scope)
     return {"key": Auth.key_out(row), "token": raw}
 
 
 @router.delete("/keys/{key_id}")
 def delete_key(key_id: int, request: Request) -> dict[str, Any]:
-    c = need_full(request)
+    c = need_session(request)
     if not _auth(request).revoke(c.uid, key_id, "key"):
         raise NotFound("No such key.")
     return {"ok": True}
+
+
+def single_sign_on(app: FastAPI) -> Sso:
+    a: Auth = app.state.auth
+
+    def who(request: Request) -> dict[str, Any] | None:
+        got = a.check(request.cookies.get(COOKIE))
+        return got[0] if got else None
+
+    hooks = Hooks(
+        a.people.linked,
+        a.people.link,
+        a.find_user,
+        a.join,
+        lambda email, password, _: a.login(email, password),
+        _session,
+        who,
+        a.people.blocked,
+    )
+    return Sso(
+        app.state.settings.sso,
+        hooks,
+        Look("PingBuddy", "#0e0c0b", "#151210", "#f3eee9", "#ff8a3d", "#140e08", "/app/icon.svg"),
+        COOKIE,
+        ("com.openvibes.pingbuddy",),
+    )
+
+
+def person(request: Request) -> dict[str, Any]:
+    """The signed-in person, for the People routes. The guard has already asked for our header."""
+    return need_session(request).user

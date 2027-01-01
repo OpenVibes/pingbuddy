@@ -1,8 +1,9 @@
 """Accounts, passwords, web sessions and API keys.
 
-The first account is the owner; later accounts (only when PINGBUDDY_REGISTRATION=open) are members of the
-same workspace. Sessions (`pbs_…`) last 30 days and slide while in use; API keys (`pbk_…`) last until deleted and
-are full, read-only or runner-only. Passwords use scrypt; tokens are stored as SHA-256 hashes only.
+The first account is the owner. Anybody else can sign up too and sees the shared workspace only with the features
+an admin switched on under Settings, People (`access.py`, `people.py`). PINGBUDDY_REGISTRATION=closed stops new
+accounts (including by single sign-on). Sessions (`pbs_…`) last 30 days and slide while in use; API keys (`pbk_…`)
+last until deleted and are full, read-only or runner-only. Passwords use scrypt; tokens are stored as SHA-256 hashes only.
 """
 
 from __future__ import annotations
@@ -14,7 +15,9 @@ import threading
 import time
 from typing import Any
 
+from . import access, db as errors
 from .db import DB, Conflict, Forbidden, Invalid, NotFound, TooMany, Unauthorized, iso
+from .people import People
 
 SESSION_PREFIX = "pbs_"
 KEY_PREFIX = "pbk_"
@@ -92,8 +95,9 @@ class Throttle:
 
 
 class Auth:
-    def __init__(self, db: DB, registration: str = "closed", session_days: int = 30):
+    def __init__(self, db: DB, registration: str = "open", session_days: int = 30):
         self.db = db
+        self.people = People(db, errors, access.FEATURES, access.NEWCOMERS)
         self.registration = registration
         self.session_days = session_days
         self.throttle = Throttle(limit=5, window=600)
@@ -101,15 +105,13 @@ class Auth:
 
     # ------------------------------------------------------------------ users
 
-    @staticmethod
-    def user_out(u: dict[str, Any]) -> dict[str, Any]:
+    def user_out(self, u: dict[str, Any]) -> dict[str, Any]:
         return {
             "id": u["id"],
             "email": u["email"],
             "name": u.get("name") or u["email"].split("@")[0],
-            "role": u["role"],
             "created_at": iso(u["created_at"]),
-        }
+        } | self.people.facts(u)
 
     @staticmethod
     def key_out(t: dict[str, Any]) -> dict[str, Any]:
@@ -126,7 +128,7 @@ class Auth:
         return bool(self.db.val("SELECT COUNT(*) FROM users", default=0))
 
     def registration_open(self) -> bool:
-        return not self.has_users() or self.registration == "open"
+        return not self.has_users() or self.registration != "closed"
 
     def get_user(self, user_id: int) -> dict[str, Any]:
         u = self.db.one("SELECT * FROM users WHERE id=?", (user_id,))
@@ -138,24 +140,29 @@ class Auth:
         return self.db.one("SELECT * FROM users WHERE email=?", ((email or "").strip().lower(),))
 
     def register(self, email: str, password: str, name: str = "") -> dict[str, Any]:
-        email = normalize_email(email)
         check_password_rules(password)
+        return self.join(email, name, hash_password(password))
+
+    def join(self, email: str, name: str = "", stored: str | None = None) -> dict[str, Any]:
+        """A new account; without a password it opens by single sign-on only. The first one owns the server."""
+        email = normalize_email(email)
         with self.db.tx():
             first = not self.has_users()
-            if not first and self.registration != "open":
-                raise Forbidden("Sign-up is closed on this server.")
+            if not first and not self.registration_open():
+                raise Forbidden("New accounts are switched off on this server.")
             if self.find_user(email):
-                raise Conflict("An account with this email already exists.")
+                raise Conflict("An account with this email already exists. Sign in instead.")
             uid = self.db.x(
                 "INSERT INTO users(email, name, password, role, created_at) VALUES(?,?,?,?,?)",
                 (
                     email,
                     (name or "").strip()[:80],
-                    hash_password(password),
+                    stored,
                     "owner" if first else "member",
                     time.time(),
                 ),
             ).lastrowid
+            self.people.joined(uid, first)
         return self.get_user(uid)
 
     def login(self, email: str, password: str) -> dict[str, Any]:
@@ -166,6 +173,8 @@ class Auth:
             self.throttle.fail(email)
             raise Unauthorized("Wrong email or password.")
         self.throttle.reset(email)
+        if self.people.blocked(u):
+            raise Forbidden("This account is switched off. Ask an admin of this server.")
         return u
 
     def set_password(self, user_id: int, new_password: str, keep_token: int | None = None) -> None:
@@ -179,7 +188,7 @@ class Auth:
     def change_password(self, user_id: int, current: str, new_password: str, keep_token: int | None) -> None:
         u = self.get_user(user_id)
         self.throttle.check(f"pw:{user_id}")
-        if not verify_password(u.get("password"), current or ""):
+        if u.get("password") and not verify_password(u.get("password"), current or ""):
             self.throttle.fail(f"pw:{user_id}")
             raise Unauthorized("Your current password isn't right.")
         self.throttle.reset(f"pw:{user_id}")
@@ -226,7 +235,7 @@ class Auth:
             self.db.x("DELETE FROM tokens WHERE id=?", (t["id"],))
             return None
         u = self.db.one("SELECT * FROM users WHERE id=?", (t["user_id"],))
-        if not u:
+        if not u or self.people.blocked(u):
             return None
         if n - self._touch.get(t["id"], 0) > 120:
             self._touch[t["id"]] = n
@@ -235,6 +244,8 @@ class Auth:
                 "UPDATE tokens SET last_used_at=?, expires_at=COALESCE(?, expires_at) WHERE id=?",
                 (n, exp, t["id"]),
             )
+            if t["kind"] == "session":
+                self.people.seen(u["id"])
         return u, t
 
     def revoke(self, user_id: int, token_id: int, kind: str | None = None) -> bool:

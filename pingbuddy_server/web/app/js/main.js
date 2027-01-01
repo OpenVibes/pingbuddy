@@ -1,8 +1,8 @@
 import { get, post, live } from "./api.js";
-import { h, button, form, field, input, go, main, toast, link, title } from "./ui.js";
+import { h, button, go, main, toast, link, title } from "./ui.js";
 import { setZone } from "./time.js";
-import { MIN_PASSWORD } from "./parts.js";
 import { jump } from "./jump.js";
+import { may, signInView, noAccessView } from "./signin.js";
 import { today } from "./pages/today.js";
 import { tasks, trash } from "./pages/tasks.js";
 import { editor } from "./pages/editor.js";
@@ -26,7 +26,14 @@ function brand() {
   return h("a.brand", { href: "#/today", "aria-label": "PingBuddy, Today" }, h("img", { src: "/app/icon.svg", alt: "" }), h("span", {}, "PingBuddy"));
 }
 
+async function signOut() {
+  await post("/auth/logout").catch(() => {});
+  location.hash = "#/today";
+  location.reload();
+}
+
 function header(section) {
+  const canSee = may(user, "see");
   const initial = (user.name || user.email || "?").trim().slice(0, 1).toUpperCase();
   const menu = h(
     "details.account",
@@ -36,84 +43,36 @@ function header(section) {
       "div.dropdown",
       {},
       h("div.who", {}, h("strong", {}, user.name || user.email.split("@")[0]), h("small", {}, user.email)),
-      link("Account and keys", "settings", "menu-link"),
-      link("Trash", "trash", "menu-link"),
-      button(
-        "Sign out",
-        async () => {
-          await post("/auth/logout");
-          location.hash = "#/today";
-          location.reload();
-        },
-        "menu-link",
-      ),
+      link(may(user, "agents") ? "Account and keys" : "Account", "settings/account", "menu-link"),
+      user.admin ? link("People", "settings/people", "menu-link") : null,
+      may(user, "see") ? link("Trash", "trash", "menu-link") : null,
+      button("Sign out", signOut, "menu-link"),
     ),
   );
+  const shownSections = canSee ? Object.entries(SECTIONS) : [["settings", "Settings"]];
   bar.replaceChildren(
     brand(),
     h(
       "nav",
       { "aria-label": "Sections" },
-      Object.entries(SECTIONS).map(([k, v]) => link(v, k, section === k ? "active" : "")),
+      shownSections.map(([k, v]) => link(v, k, section === k ? "active" : "")),
     ),
     h(
       "div.top-actions",
       {},
-      button(h("span", {}, "Jump"), jump, "shortcut", { title: "Jump anywhere (Ctrl+K)", "aria-label": "Jump anywhere" }),
+      canSee ? button(h("span", {}, "Jump"), () => jump(user), "shortcut", { title: "Jump anywhere (Ctrl+K)", "aria-label": "Jump anywhere" }) : null,
       menu,
     ),
   );
 }
 
-async function signin() {
-  const state = await get("/auth/state");
+async function signin(wanted = "") {
   bar.replaceChildren(brand());
   document.title = "Sign in · PingBuddy";
-  function draw(register) {
-    const email = input("", { required: true, type: "email", autocomplete: "email", placeholder: "you@example.com" });
-    const password = input("", {
-      required: true,
-      type: "password",
-      autocomplete: register ? "new-password" : "current-password",
-      minlength: register ? MIN_PASSWORD : 1,
-    });
-    const name = input("", { autocomplete: "name" });
-    main.replaceChildren(
-      h(
-        "div.login",
-        {},
-        h("img.login-icon", { src: "/app/icon.svg", alt: "" }),
-        h("h1", {}, register ? (state.needs_owner ? "Set up PingBuddy" : "Create an account") : "Sign in"),
-        h(
-          "p.muted",
-          {},
-          register && state.needs_owner ? "The first account owns this server." : "Your agents, on the clock.",
-        ),
-        form(
-          [
-            register ? field("Name", name) : null,
-            field("Email", email),
-            field("Password", password, register ? `At least ${MIN_PASSWORD} characters.` : null),
-          ],
-          async () => {
-            const j = await post("/auth/" + (register ? "register" : "login"), {
-              email: email.value,
-              password: password.value,
-              ...(register ? { name: name.value } : { device: "Web app" }),
-            });
-            user = j.user;
-            await start();
-          },
-          register ? "Create account" : "Sign in",
-        ),
-        state.registration_open && !state.needs_owner
-          ? button(register ? "I have an account" : "Create an account", () => draw(!register), "quiet")
-          : null,
-      ),
-    );
-    (register ? name : email).focus();
-  }
-  draw(state.needs_owner);
+  await signInView(wanted, async () => {
+    user = (await get("/auth/me")).user;
+    await start();
+  });
 }
 
 function parseHash() {
@@ -137,8 +96,13 @@ async function render() {
   const token = ++version;
   scope.forEach((off) => off());
   scope = [];
-  if (!user) return signin();
   const { page, arg, sub, query } = parseHash();
+  if (!user) return signin(page === "login" ? arg : "");
+  if (!may(user, "see") && !user.admin) {
+    bar.replaceChildren(brand());
+    document.title = "PingBuddy";
+    return noAccessView(user, signOut);
+  }
   const name = routes[page] ? page : "today";
   const section = owner[name] || name;
   const entering = location.hash !== lastRoute;
@@ -150,6 +114,10 @@ async function render() {
     query,
     sub,
     entering,
+    setUser(u) {
+      user = u;
+      header(section);
+    },
     on(type, fn) {
       if (token === version) scope.push(live.on(type, fn));
     },
@@ -186,10 +154,14 @@ async function render() {
 }
 
 async function start() {
-  const s = await get("/settings");
-  setZone(s.tz);
-  live.start();
-  if (!location.hash || location.hash === "#/login") location.hash = "#/today";
+  if (may(user, "see")) {
+    try {
+      const s = await get("/settings");
+      setZone(s.tz);
+    } catch {}
+    live.start();
+  }
+  if (!location.hash || location.hash.startsWith("#/login")) location.hash = "#/today";
   render();
 }
 
@@ -210,14 +182,14 @@ document.addEventListener("click", (e) => {
   if (m && !m.contains(e.target)) m.open = false;
 });
 document.addEventListener("keydown", (e) => {
-  if (!user) return;
+  if (!user || !may(user, "see")) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    if (!document.querySelector("dialog[open]")) jump();
+    if (!document.querySelector("dialog[open]")) jump(user);
     return;
   }
   if (e.altKey || e.metaKey || e.ctrlKey || e.target.closest("input,textarea,select,dialog,[contenteditable]")) return;
-  if (e.key === "n") {
+  if (e.key === "n" && may(user, "run")) {
     e.preventDefault();
     go("task/new");
   } else if (e.key === "a") {

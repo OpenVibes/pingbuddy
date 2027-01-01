@@ -3,6 +3,7 @@ import { get } from "./api.js";
 import { h, dialog, go } from "./ui.js";
 import { STATUS } from "./parts.js";
 import { when } from "./time.js";
+import { may } from "./signin.js";
 
 const SCREENS = [
   ["Today", "today"],
@@ -10,17 +11,17 @@ const SCREENS = [
   ["Tasks", "tasks"],
   ["Runs", "runs"],
   ["Settings", "settings"],
-  ["New task", "task/new"],
-  ["New agent", "agent/new"],
+  ["New task", "task/new", "run"],
+  ["New agent", "agent/new", "run"],
   ["Trash", "trash"],
   ["Runs that need you", "runs?status=needs_you"],
   ["Failed runs", "runs?status=failed"],
 ];
 
-export async function jump() {
+export async function jump(user = null) {
   const q = h("input", { type: "search", placeholder: "Screens, agents, tasks, runs…", "aria-label": "Jump to", autocomplete: "off" });
   const list = h("div.jump-list", { role: "listbox" });
-  let items = SCREENS.map(([label, path]) => ({ label, kind: "Screen", path }));
+  let items = SCREENS.filter(([, , need]) => !need || !user || may(user, need)).map(([label, path]) => ({ label, kind: "Screen", path }));
   let active = 0;
   const d = dialog("Jump to", q, list);
   d.classList.add("jump");
