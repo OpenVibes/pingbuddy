@@ -33,10 +33,11 @@ def main(argv: list[str] | None = None) -> int:
         import uvicorn
 
         from .app import create_app
+        from .logs import log_config
 
         st = Settings.from_env()
         uvicorn.run(create_app(st), host=a.host or st.bind, port=a.port or st.port, proxy_headers=False,
-                    timeout_keep_alive=60)
+                    timeout_keep_alive=60, log_config=log_config())
         return 0
     if a.cmd == "demo":
         from .demo import run_demo

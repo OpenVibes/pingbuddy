@@ -64,7 +64,7 @@ def test_every_route_by_scope(client):
 
 
 def test_health_state_and_csrf(client):
-    assert client.get(API + "/health").json() == {"app": "pingbuddy", "version": "0.2.0", "ok": True}
+    assert client.get(API + "/health").json() == {"app": "pingbuddy", "version": "0.2.1", "ok": True}
     assert client.get(API + "/auth/state").json() == {
         "needs_owner": False,
         "registration_open": True,
