@@ -15,8 +15,10 @@ import com.openvibes.pingbuddy.data.Agent
 import com.openvibes.pingbuddy.data.Api
 import com.openvibes.pingbuddy.data.ApiError
 import com.openvibes.pingbuddy.data.PbJson
+import com.openvibes.pingbuddy.data.Rights
 import com.openvibes.pingbuddy.data.Row
 import com.openvibes.pingbuddy.data.Run
+import com.openvibes.pingbuddy.data.Sso
 import com.openvibes.pingbuddy.data.Store
 import com.openvibes.pingbuddy.data.Task
 import com.openvibes.pingbuddy.data.What
@@ -76,21 +78,31 @@ class Model(application: Application, private val saved: SavedStateHandle) : And
         private set
     var isOwner by mutableStateOf(app.store.isOwner)
         private set
+    var rights by mutableStateOf(app.rights.value)
+        private set
+    var signingIn by mutableStateOf(false)
+        private set
+    var signInError by mutableStateOf("")
+    var checking by mutableStateOf(false)
+        private set
 
     fun look() {
         canNotify = app.notifier.allowed()
         expired = store.expired
-        isOwner = store.isOwner
-        askNotifications = book.value != null && !canNotify && !store.askedNotifications
+        rights = app.rights.value
+        isOwner = rights.admin
+        askNotifications = book.value != null && rights.canSee && !canNotify && !store.askedNotifications
     }
 
     /** Runs while the app is on the screen. */
     suspend fun watch() {
         look()
         while (true) {
-            if (app.api() != null && !store.expired) app.follow()
+            if (app.api() != null && !store.expired) {
+                if (rights.canSee) app.follow() else askAgain()
+            }
             look()
-            delay(if (expired) 60_000 else 1_000)
+            delay(if (expired) 60_000 else if (!rights.canSee) 20_000 else 1_000)
         }
     }
 
@@ -253,17 +265,82 @@ class Model(application: Application, private val saved: SavedStateHandle) : And
 
     // ---- the account
 
+    private val device get() = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+
     /** In the model's scope, not the caller's: the sign-in screen closes as soon as the account is there and must not take the rest with it. */
     suspend fun signIn(server: String, email: String, password: String, name: String? = null) = viewModelScope.async {
-        app.signIn(server, email, password, "${Build.MANUFACTURER} ${Build.MODEL}".trim(), name)
+        app.signIn(server, email, password, device, name)
+        afterEnter()
+    }.await()
+
+    /** Opens the browser; [backFromBrowser] goes on when the person returns. */
+    fun single(server: String): Boolean {
+        store.remember(server, store.email)      // also when Android closes the app behind the browser
+        return Sso.begin(app, server, device)
+    }
+
+    fun backFromBrowser(answer: Sso.Answer?) {
+        if (answer == null) {
+            signInError = "That sign-in is no longer valid. Try again."
+            return
+        }
+        signInError = ""
+        signingIn = true
+        viewModelScope.launch {
+            try {
+                app.finishSso(answer.server, answer.code, answer.verifier, device)
+                afterEnter()
+            } catch (e: IOException) {
+                signInError = e.message.orEmpty()
+            } finally {
+                signingIn = false
+            }
+        }
+    }
+
+    private fun afterEnter() {
         again = false
         words.clear()
         look()
+        if (!rights.canSee) return
         val others = app.waitingElsewhere()
         if (others > 0) say("${count(others, "thing")} wait${if (others == 1) "s" else ""} for another account. They are sent when you sign in there again.")
         // Text shared into the app before anybody was signed in.
         if (store.draft(Store.SHARED).isNotEmpty()) go("task:new")
-    }.await()
+    }
+
+    /** An admin may have switched something on since: asked when the app opens and now and then, without a word if nobody answers. */
+    private suspend fun askAgain() {
+        try {
+            app.refreshMe()
+        } catch (_: IOException) {
+            return
+        }
+        if (!app.rights.value.canSee) return
+        app.startWatching()
+        app.trySync()
+    }
+
+    /** Checks `/auth/me` again while waiting or when nothing is switched on. */
+    fun lookAgain() {
+        if (checking) return
+        checking = true
+        viewModelScope.launch {
+            try {
+                app.refreshMe()
+                look()
+                if (rights.canSee) {
+                    app.startWatching()
+                    app.trySync()
+                    look()
+                }
+            } catch (e: IOException) {
+                say(e.message.orEmpty())
+            } finally {
+                checking = false
+            }
+        }
+    }
 
     /** The sign-in screen again; the copy and what waits stay. */
     fun signInAgain() { again = true }

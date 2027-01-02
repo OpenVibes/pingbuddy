@@ -91,11 +91,13 @@ fun AskCard(model: Model, c: Copy, t: Times, r: Run, open: Boolean = true) {
             Chip("Needs you", Tone.Warn)
         }
         SelectionContainer { Text(r.question.ifEmpty { "The agent asked for your decision." }, style = Type.body, modifier = Modifier.padding(vertical = 10.dp)) }
-        val answer = { text: String -> model.answer(r, name, text) }
-        Choices.of(r.question).forEach { choice ->
-            Btn(choice, { answer(choice) }, Modifier.fillMaxWidth())
+        if (model.rights.canRun) {
+            val answer = { text: String -> model.answer(r, name, text) }
+            Choices.of(r.question).forEach { choice ->
+                Btn(choice, { answer(choice) }, Modifier.fillMaxWidth())
+            }
+            Words(model, "reply:${r.id}", "Your answer", "Reply", answer)
         }
-        Words(model, "reply:${r.id}", "Your answer", "Reply", answer)
         if (open) Btn("Open run", { model.open("run:${r.id}") }, look = Look.Quiet)
     }
 }

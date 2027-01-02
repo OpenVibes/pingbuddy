@@ -29,6 +29,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** [status] 0 means no answer at all, -1 one this app can't read. */
 class ApiError(val status: Int, message: String) : IOException(message) {
     val signedOut get() = status == 401
+    val refused get() = status == 403
 
     /** Worth trying again later: no answer, signed out, too busy, or the server is unwell. */
     val passing get() = status in setOf(-1, 0, 401, 408, 429) || status >= 500
@@ -65,9 +66,13 @@ class Api(val base: String, private val token: String?) {
         call("POST", "/auth/login", json { put("email", email); put("password", password); put("device", device) })
     suspend fun register(name: String, email: String, password: String): Session =
         call("POST", "/auth/register", json { put("email", email); put("password", password); put("name", name) })
+    /** The session after single sign-on in the browser (see [Sso]). */
+    suspend fun finish(code: String, verifier: String, device: String): Session =
+        call("POST", "/auth/sso/finish", json { put("code", code); put("verifier", verifier); put("device", device) })
     suspend fun logout() { call<JsonObject>("POST", "/auth/logout", json {}) }
     suspend fun logoutAll() { call<JsonObject>("POST", "/auth/logout-all", json {}) }
-    suspend fun me(): User = get<Me>("/auth/me").user
+    suspend fun me(): User = get<Me>("/auth/me").user ?: throw ApiError(-1, "That server answered with something this app can't read.")
+    suspend fun meOrNull(): User? = get<Me>("/auth/me").user
     suspend fun rename(name: String) { call<JsonObject>("PATCH", "/auth/me", json { put("name", name) }) }
     suspend fun password(current: String, new: String) { call<JsonObject>("POST", "/auth/password", json { put("current", current); put("new", new) }) }
     suspend fun keys(): List<Key> = get<Keys>("/keys").keys

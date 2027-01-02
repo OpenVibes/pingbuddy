@@ -15,14 +15,17 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -58,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.openvibes.pingbuddy.R
 import com.openvibes.pingbuddy.data.Copy
+import com.openvibes.pingbuddy.data.Rights
 import com.openvibes.pingbuddy.logic.Times
 import kotlinx.coroutines.delay
 
@@ -67,6 +71,8 @@ fun Root(model: Model, allow: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Skin.ground) {
         val open = book
         if (open == null || model.again) return@Surface SignIn(model)
+        val rights by model.app.rights.collectAsState()
+        if (!rights.canSee) return@Surface Waiting(model, rights)
         val c by open.view.collectAsState()
         val places = rememberSaveableStateHolder()
         // Times are said again every few seconds; everything else changes with the copy.
@@ -143,7 +149,7 @@ private fun TopBar(model: Model) {
         }
         if (menu) Sheet(model.store.name.ifEmpty { "PingBuddy" }, { menu = false }) {
             MenuRow("Settings") { menu = false; model.open("settings") }
-            MenuRow("Trash", "Deleted tasks, for 30 days") { menu = false; model.open("trash") }
+            if (model.rights.canRun) MenuRow("Trash", "Deleted tasks, for 30 days") { menu = false; model.open("trash") }
             var sure by remember { mutableStateOf(false) }
             val waits = model.book.value?.waiting?.value?.size ?: 0
             if (!sure) MenuRow("Sign out") { sure = true } else {
@@ -166,12 +172,42 @@ fun MenuRow(text: String, detail: String? = null, danger: Boolean = false, onCli
     }
 }
 
-/** Signed out, offline with the age of what is shown, or not allowed to ring. Nothing when all is well. */
+/** Plain message when an account waits for an admin or has nothing switched on. */
+fun waitingText(rights: Rights): String = when {
+    rights.waiting -> "Your account is made. An admin of this server has to let you in before you can use PingBuddy."
+    rights.blocked -> "Your account is blocked on this server. Ask an admin if that's a mistake."
+    else -> "Your account works, but nothing is switched on for it yet. Ask an admin of this server."
+}
+
+@Composable
+private fun Waiting(model: Model, rights: Rights) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Mark(48)
+            Text("PingBuddy", style = Type.title, modifier = Modifier.padding(start = 14.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(waitingText(rights), style = Type.body)
+        if (model.store.email.isNotEmpty()) Hint(model.store.email, Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(24.dp))
+        Btn(if (model.checking) "Looking…" else "Look again", model::lookAgain, Modifier.fillMaxWidth(), Look.Primary, enabled = !model.checking)
+        Spacer(Modifier.height(10.dp))
+        Btn("Sign out", { model.signOut() }, Modifier.fillMaxWidth())
+        model.said?.let { Text(it.text, style = Type.small, color = Skin.muted, modifier = Modifier.padding(top = 14.dp)) }
+    }
+}
+
+/** Signed out, refused, offline with the age of what is shown, or not allowed to ring. Nothing when all is well. */
 @Composable
 private fun StateLine(model: Model, c: Copy, t: Times, allow: () -> Unit) {
     val reach by model.app.reachable.collectAsState()
+    val refusal by model.app.refusedBy.collectAsState()
     when {
         model.expired -> Banner("Sign in again. Nothing is lost.", "Sign in") { model.signInAgain() }
+        refusal.isNotEmpty() -> Banner(refusal, "Look again", bad = true) { model.lookAgain() }
         !reach -> Banner(if (c.isEmpty) "Can't reach the server." else "Offline. This is from ${t.ago(java.time.Instant.ofEpochMilli(c.here))}.", "Try now") { model.checkNow() }
         !model.canNotify && model.store.askedNotifications -> Banner("Questions can't ring on this phone.", "Fix it", bad = true, onClick = allow)
     }

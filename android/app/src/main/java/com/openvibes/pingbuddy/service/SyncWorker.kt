@@ -21,12 +21,14 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val app = applicationContext as PingBuddyApp
         app.book.value?.load() ?: return Result.success()
+        if (!app.canUse()) return Result.success()
         return try {
             app.syncNow()
             Result.success()
         } catch (e: IOException) {
             // The private network may be off although there is a network: what waits keeps trying.
-            if (tags.contains(SOON) && (e as? ApiError)?.signedOut != true && app.book.value?.waiting?.value?.isNotEmpty() == true) Result.retry() else Result.success()
+            val stop = (e as? ApiError)?.let { it.signedOut || it.refused } == true
+            if (tags.contains(SOON) && !stop && app.book.value?.waiting?.value?.isNotEmpty() == true) Result.retry() else Result.success()
         }
     }
 

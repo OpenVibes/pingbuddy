@@ -24,6 +24,9 @@ object Icons {
     val Copy by icon("M9 9h10v11H9zM15 9V5H5v11h4")
     val Bin by icon("M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7M10.5 10.5v5.5M13.5 10.5v5.5")
     val Search by icon(circle(11.0, 11.0, 6.5) + "M20 20l-4.2-4.2")
+    val Key by icon(circle(8.5, 14.5, 4.0) + "M11.5 11.5L20 3M17 6l2.5 2.5M14.5 8.5l2.5 2.5")
+    val Eye by icon("M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" + circle(12.0, 12.0, 2.5))
+    val EyeOff by icon("M3 3l18 18M10.6 10.6a2.5 2.5 0 0 0 2.8 2.8M9.9 6.2A9.8 9.8 0 0 1 12 6c6 0 9.5 6 9.5 6a16.8 16.8 0 0 1-3.2 3.8M6.6 6.6C4.1 8.3 2.5 12 2.5 12S6 18 12 18c1.5 0 2.9-.3 4.1-.9")
 
     private fun circle(x: Double, y: Double, r: Double) = "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"
 

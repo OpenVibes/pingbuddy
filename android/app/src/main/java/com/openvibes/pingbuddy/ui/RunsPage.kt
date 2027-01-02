@@ -48,6 +48,8 @@ class RunList(private val model: Model, private val name: String?, private val q
         private set
     var away by mutableStateOf(false)
         private set
+    var refused by mutableStateOf("")
+        private set
     private var paged = false
 
     /** The first page, again. Pages that were added stay. */
@@ -60,9 +62,10 @@ class RunList(private val model: Model, private val name: String?, private val q
             runs = page.runs + if (paged) runs.orEmpty().filter { it.id < last } else emptyList()
             if (!paged) more = page.hasMore
             away = false
+            refused = ""
             if (name != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { book.keepList(name, page) } }
-        } catch (_: ApiError) {
-            away = true
+        } catch (e: ApiError) {
+            if (e.refused) refused = e.message.orEmpty() else away = true
         }
     }
 
@@ -95,6 +98,7 @@ fun RunsPage(model: Model, c: Copy, t: Times) {
             }
         }
         when {
+            list.refused.isNotEmpty() -> item("refused") { Hint(list.refused, color = Skin.bad) }
             runs == null -> item("wait") { Hint(if (list.away) "These runs need the server, and it can't be reached." else "One moment…") }
             runs.isEmpty() -> item("none") { Hint(if (filter.count > 0) "No runs match these filters." else "No runs yet.") }
             else -> itemsIndexed(runs, { _, r -> r.id }) { i, r ->

@@ -73,7 +73,13 @@ fun RunPage(model: Model, c: Copy, t: Times, id: Int) {
     val run = whole?.run ?: c.run(id)
     if (run == null) {
         Header("Run", model::back)
-        return Empty(problem?.let { if (it.status == 404) "This run is no longer on the server." else "This run wasn't opened on this phone yet, and the server can't be reached." } ?: "One moment…")
+        return Empty(problem?.let {
+            when {
+                it.status == 404 -> "This run is no longer on the server."
+                it.refused -> it.message.orEmpty()
+                else -> "This run wasn't opened on this phone yet, and the server can't be reached."
+            }
+        } ?: "One moment…")
     }
     val name = Say.title(run, c)
     val agent = c.agent(run.agentId)
@@ -137,11 +143,13 @@ private fun Actions(model: Model, run: Run, name: String, agent: Agent?) {
     var asking by remember { mutableStateOf("") }
     val acts = { model.app.acts() }
     Wrap(Modifier.padding(top = 8.dp)) {
-        if (run.going) Btn("Stop", { model.act(acts().stop(run.id, name)) }, look = Look.Danger)
-        else {
-            if (run.taskId != null && run.agentId == null && run.status in setOf("done", "failed") && run.sessionId.isNotEmpty()) Btn("Reply", { asking = "reply" }, look = Look.Primary)
-            if (run.canContinue) Btn("Continue", { asking = "continue" })
-            Btn("Retry", { model.act(acts().retry(run, name)) })
+        if (model.rights.canRun) {
+            if (run.going) Btn("Stop", { model.act(acts().stop(run.id, name)) }, look = Look.Danger)
+            else {
+                if (run.taskId != null && run.agentId == null && run.status in setOf("done", "failed") && run.sessionId.isNotEmpty()) Btn("Reply", { asking = "reply" }, look = Look.Primary)
+                if (run.canContinue) Btn("Continue", { asking = "continue" })
+                Btn("Retry", { model.act(acts().retry(run, name)) })
+            }
         }
         if (agent != null) Btn("Open chat", { model.open("agent:${agent.id}") }) else if (run.taskId != null) Btn("Open task", { model.open("task:${run.taskId}") }, look = Look.Quiet)
     }

@@ -38,7 +38,7 @@ fun SettingsPage(model: Model, c: Copy, t: Times, allow: () -> Unit) {
             Card { Toggle("Pause all", "Nothing new starts; running ones go on. Also as a tile in Quick Settings.", c.today.paused) { model.act(model.app.acts().pauseAll(it)) } }
         }
         Hint("Runners, the mail link, pings and quiet hours are set in the web app. Times are in the server's zone, ${c.today.tz.replace('_', ' ')}.", Modifier.padding(top = 10.dp))
-        KeysPart(model, t)
+        if (model.rights.canAgents) KeysPart(model, t)
         Account(model)
         Column(Modifier.fillMaxWidth().padding(top = 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Mark(40)

@@ -55,7 +55,7 @@ fun EditorPage(model: Model, c: Copy, t: Times, id: Int) {
     val f = model.form
     var removing by remember { mutableStateOf(false) }
     Header(if (id == 0) "New task" else task?.title ?: "Task", model::back) {
-        if (task != null) IconBtn(Icons.Bin, "Delete this task", { removing = true })
+        if (task != null && model.rights.canRun) IconBtn(Icons.Bin, "Delete this task", { removing = true })
     }
     if (id != 0 && task == null) return Empty(if (c.isEmpty) "One moment…" else "This task is no longer on the server.")
     if (f.id != id) return
@@ -76,16 +76,18 @@ fun EditorPage(model: Model, c: Copy, t: Times, id: Int) {
             Rules(model, f)
             if (task != null) { Section("Event link"); EventLink(model, task) }
         }
-        Line()
-        Column(Modifier.background(Skin.panel).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp)) {
-            if (model.unsaved) Row(verticalAlignment = Alignment.CenterVertically) {
-                Hint(if (id == 0) "Not saved yet, kept on this phone" else "Unsaved changes, kept on this phone", Modifier.weight(1f))
-                Btn("Discard", model::throwAway, look = Look.Quiet)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val plain = id != 0 && !model.unsaved
-                Btn(if (id == 0) "Save and run" else if (plain) "Run now" else "Save and run", { if (plain) model.runNow(task!!) else model.save(run = true) }, Modifier.weight(1f), enabled = !model.saving)
-                Btn(if (model.saving) "Saving…" else "Save", { model.save() }, Modifier.weight(1f), Look.Primary, enabled = !model.saving && !plain)
+        if (model.rights.canRun) {
+            Line()
+            Column(Modifier.background(Skin.panel).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                if (model.unsaved) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Hint(if (id == 0) "Not saved yet, kept on this phone" else "Unsaved changes, kept on this phone", Modifier.weight(1f))
+                    Btn("Discard", model::throwAway, look = Look.Quiet)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val plain = id != 0 && !model.unsaved
+                    Btn(if (id == 0) "Save and run" else if (plain) "Run now" else "Save and run", { if (plain) model.runNow(task!!) else model.save(run = true) }, Modifier.weight(1f), enabled = !model.saving)
+                    Btn(if (model.saving) "Saving…" else "Save", { model.save() }, Modifier.weight(1f), Look.Primary, enabled = !model.saving && !plain)
+                }
             }
         }
     }
@@ -102,7 +104,7 @@ private fun Last(model: Model, t: Times, task: Task) = Row(Modifier.fillMaxWidth
         Hint(Model.count(task.runCount, "run"))
     }
     task.lastRun?.let { last -> Btn("Last run", { model.open("run:${last.id}") }, look = Look.Quiet) }
-    Btn(if (task.paused) "Resume" else "Pause", { model.act(model.app.acts().pause(task, !task.paused)) })
+    if (model.rights.canRun) Btn(if (task.paused) "Resume" else "Pause", { model.act(model.app.acts().pause(task, !task.paused)) })
 }
 
 @Composable
@@ -213,13 +215,16 @@ private fun EventLink(model: Model, task: Task) {
     val context = LocalContext.current
     Hint("A secret link that starts a run when something POSTs JSON to it. The JSON reaches the agent as data, never as instructions.")
     val url = task.eventUrl?.let { model.store.server + it }
-    if (url == null) Btn("Make a link", { model.direct("Link made.") { it.eventLink(task.id, true) } }, Modifier.padding(top = 8.dp))
-    else {
+    if (url == null) {
+        if (model.rights.canRun) Btn("Make a link", { model.direct("Link made.") { it.eventLink(task.id, true) } }, Modifier.padding(top = 8.dp))
+    } else {
         Code(url)
         Wrap {
             Btn("Copy", { copy(context, url); model.say("Copied.") }, icon = Icons.Copy)
-            Btn("Replace link", { model.direct("The old link stopped working.") { it.eventLink(task.id, true) } })
-            Btn("Remove", { model.direct("Link removed.") { it.eventLink(task.id, false) } }, look = Look.Danger)
+            if (model.rights.canRun) {
+                Btn("Replace link", { model.direct("The old link stopped working.") { it.eventLink(task.id, true) } })
+                Btn("Remove", { model.direct("Link removed.") { it.eventLink(task.id, false) } }, look = Look.Danger)
+            }
         }
     }
 }

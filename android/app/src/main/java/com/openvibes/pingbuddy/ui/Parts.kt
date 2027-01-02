@@ -43,6 +43,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -102,12 +106,12 @@ fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Mod
 
 /** One of a few, side by side. */
 @Composable
-fun <T> Segmented(options: List<Pair<T, String>>, value: T, onPick: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> Segmented(options: List<Pair<T, String>>, value: T, onPick: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
     Row(modifier.clip(Corner).background(Skin.panel).border(1.dp, Skin.line, Corner)) {
         options.forEach { (id, label) ->
             val on = id == value
             Box(
-                Modifier.selectable(on, role = Role.Tab) { onPick(id) }.defaultMinSize(minHeight = 48.dp).padding(3.dp).clip(RoundedCornerShape(4.dp))
+                (if (fill) Modifier.weight(1f) else Modifier).selectable(on, role = Role.Tab) { onPick(id) }.defaultMinSize(minHeight = 48.dp).padding(3.dp).clip(RoundedCornerShape(4.dp))
                     .background(if (on) Skin.raised else Color.Transparent).defaultMinSize(minHeight = 42.dp).padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, style = Type.label, color = if (on) Skin.text else Skin.muted, maxLines = 1) }
@@ -120,14 +124,16 @@ fun Field(
     value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, hint: String? = null, password: Boolean = false, showLabel: Boolean = true,
     keyboard: KeyboardType = KeyboardType.Text, lines: Int = 1, style: TextStyle = Type.body, action: ImeAction = ImeAction.Default, leading: ImageVector? = null, onDone: (() -> Unit)? = null,
 ) {
+    var hidden by remember(password) { mutableStateOf(password) }
     Column(modifier.fillMaxWidth()) {
         if (showLabel) Text(label, style = Type.small, color = Skin.muted, modifier = Modifier.padding(bottom = 5.dp).clearAndSetSemantics {})
         OutlinedTextField(
             value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
             singleLine = lines == 1, minLines = lines.coerceAtLeast(1), maxLines = if (lines == 1) 1 else 8, textStyle = style, shape = Corner,
             leadingIcon = leading?.let { { Icon(it, null, Modifier.size(20.dp), tint = Skin.muted) } },
+            trailingIcon = if (password) { { IconBtn(if (hidden) Icons.Eye else Icons.EyeOff, if (hidden) "Show password" else "Hide password", { hidden = !hidden }) } } else null,
             placeholder = hint?.let { { Text(it, style = Type.body, color = Skin.muted, maxLines = if (lines == 1) 1 else 3, overflow = TextOverflow.Ellipsis) } },
-            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            visualTransformation = if (password && hidden) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
                 keyboardType = if (password) KeyboardType.Password else keyboard, imeAction = action,
                 capitalization = if (keyboard == KeyboardType.Text && !password) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,

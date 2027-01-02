@@ -35,7 +35,7 @@ class LiveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (app.book.value == null || !app.store.stayConnected) {
+        if (app.book.value == null || !app.store.stayConnected || !app.canUse()) {
             stopSelf()
             return START_NOT_STICKY
         }

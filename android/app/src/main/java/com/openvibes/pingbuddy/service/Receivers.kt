@@ -76,7 +76,7 @@ class AnswerReceiver : BroadcastReceiver() {
 class WakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as PingBuddyApp
-        if (app.book.value == null) return
+        if (app.book.value == null || !app.canUse()) return
         app.startWatching()
         during(app) { app.trySync() }
     }
@@ -97,9 +97,10 @@ class PauseTile : TileService() {
             withContext(Dispatchers.IO) { app.book.value?.load() }
             val c = app.view()
             val signedIn = app.book.value != null
-            tile.state = when { !signedIn -> Tile.STATE_INACTIVE; !app.store.isOwner -> Tile.STATE_UNAVAILABLE; c.today.paused -> Tile.STATE_ACTIVE; else -> Tile.STATE_INACTIVE }
+            tile.state = when { !signedIn -> Tile.STATE_INACTIVE; !app.store.isOwner || !app.canUse() -> Tile.STATE_UNAVAILABLE; c.today.paused -> Tile.STATE_ACTIVE; else -> Tile.STATE_INACTIVE }
             tile.subtitle = when {
                 !signedIn -> "Sign in first"
+                !app.canUse() -> "No access"
                 !app.store.isOwner -> "Owner only"
                 c.today.paused -> "Nothing new starts"
                 c.today.active > 0 -> "${c.today.active} running"
@@ -112,7 +113,7 @@ class PauseTile : TileService() {
     override fun onClick() {
         super.onClick()
         if (app.book.value == null) return if (isLocked) unlockAndRun(::openApp) else openApp()
-        if (!app.store.isOwner) return
+        if (!app.store.isOwner || !app.canUse()) return
         val pause = !app.view().today.paused
         val go = Runnable {
             app.change(app.acts().pauseAll(pause))

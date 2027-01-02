@@ -22,8 +22,37 @@ val PbJson = Json {
 
 fun JsonElement?.string(): String? = (this as? JsonPrimitive)?.contentOrNull
 
-@Serializable data class User(val id: Int = 0, val email: String = "", val name: String = "", val role: String = "member", val createdAt: String = "") {
-    val isOwner get() = role == "owner"
+/** What a signed-in person is allowed to do. Older servers send no [features]; there nothing is hidden. */
+data class Rights(
+    val admin: Boolean = false,
+    val features: Set<String>? = null,
+    val status: String = "active",
+) {
+    val waiting get() = status == "waiting"
+    val blocked get() = status == "blocked"
+    fun may(feature: String) = admin || features == null || feature in features
+    val canSee get() = !waiting && !blocked && may("see")
+    val canRun get() = canSee && may("run")
+    val canAgents get() = canSee && may("agents")
+}
+
+@Serializable
+data class User(
+    val id: Int = 0,
+    val email: String = "",
+    val name: String = "",
+    val role: String = "member",
+    val createdAt: String = "",
+    val admin: Boolean? = null,
+    val features: List<String>? = null,
+    val status: String = "active",
+) {
+    /** Older servers send neither `admin` nor `features`; there the old `role == "owner"` decides. */
+    val isAdmin get() = admin ?: (role == "owner")
+    val isOwner get() = isAdmin
+    /** An admin decides on the server. Servers from before that don't say, and refuse nothing. */
+    fun may(feature: String) = isAdmin || features == null || feature in features
+    fun rights() = Rights(isAdmin, features?.toSet(), status)
 }
 
 @Serializable data class RunBrief(val id: Int, val number: Int = 0, val status: String = "", val finishedAt: String? = null, val summary: String = "")
@@ -122,9 +151,10 @@ data class Copy(
 @Serializable data class Events(val events: List<Event> = emptyList(), val done: Boolean = false)
 @Serializable data class Preview(val next: List<String> = emptyList(), val text: String = "")
 @Serializable data class Parsed(val schedule: Schedule? = null, val text: String = "")
-@Serializable data class Me(val user: User = User())
+@Serializable data class Me(val user: User? = null)
 @Serializable data class Session(val token: String, val user: User = User())
-@Serializable data class AuthState(val needsOwner: Boolean = false, val registrationOpen: Boolean = false)
+@Serializable data class SsoState(val name: String = "", val start: String = "")
+@Serializable data class AuthState(val needsOwner: Boolean = false, val registrationOpen: Boolean = false, val sso: SsoState? = null)
 @Serializable data class Health(val app: String = "", val version: String = "", val ok: Boolean = false)
 @Serializable data class Key(val id: Int, val name: String = "", val scope: String = "", val lastUsedAt: String? = null)
 @Serializable data class Keys(val keys: List<Key> = emptyList())

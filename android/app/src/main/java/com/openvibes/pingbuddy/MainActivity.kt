@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.openvibes.pingbuddy.data.Sso
 import com.openvibes.pingbuddy.data.tidyAddress
 import com.openvibes.pingbuddy.logic.Item
 import com.openvibes.pingbuddy.logic.Kind
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent) {
+        if (Sso.isAnswer(intent)) return model.backFromBrowser(Sso.answer(this, intent))
         val where = if (intent.action == NEW) "task:new" else intent.getStringExtra(EXTRA_OPEN)
         if (BuildConfig.DEBUG && hooks(intent)) return
         where?.let(model::go)

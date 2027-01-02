@@ -52,7 +52,7 @@ fun TasksPage(model: Model, c: Copy, t: Times) {
         item("head") {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Heading("Tasks", Modifier.weight(1f), Skin.text, Type.title)
-                Btn("New task", { model.open("task:new") }, look = Look.Primary)
+                if (model.rights.canRun) Btn("New task", { model.open("task:new") }, look = Look.Primary)
             }
         }
         if (c.tasks.size > 3) item("search") { Field(words, { words = it }, "Search tasks", hint = "Search tasks", showLabel = false, action = ImeAction.Search, leading = Icons.Search) }
@@ -85,9 +85,11 @@ private fun TaskCard(model: Model, c: Copy, t: Times, task: Task) {
         }
         Line()
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Hint(Say.next(task, t), Modifier.weight(1f).padding(end = 4.dp))
-            Btn(if (task.paused) "Resume" else "Pause", { model.act(model.app.acts().pause(task, !task.paused)) }, look = Look.Quiet)
-            Btn("Run now", { model.runNow(task) })
+            Hint(Say.next(task, t), Modifier.weight(1f).padding(end = 4.dp, top = if (model.rights.canRun) 0.dp else 8.dp, bottom = if (model.rights.canRun) 0.dp else 8.dp))
+            if (model.rights.canRun) {
+                Btn(if (task.paused) "Resume" else "Pause", { model.act(model.app.acts().pause(task, !task.paused)) }, look = Look.Quiet)
+                Btn("Run now", { model.runNow(task) })
+            }
         }
     }
 }
@@ -96,13 +98,15 @@ private fun TaskCard(model: Model, c: Copy, t: Times, task: Task) {
 fun TrashPage(model: Model, t: Times) {
     var gone by remember { mutableStateOf<List<Task>?>(null) }
     var away by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf("") }
     var again by remember { mutableIntStateOf(0) }
     LaunchedEffect(again) {
         try {
             gone = model.app.api()?.tasks(deleted = true).orEmpty()
             away = false
-        } catch (_: ApiError) {
-            away = true
+            refused = ""
+        } catch (e: ApiError) {
+            if (e.refused) refused = e.message.orEmpty() else away = true
         }
     }
     Header("Trash", model::back)
@@ -110,6 +114,7 @@ fun TrashPage(model: Model, t: Times) {
         Hint("Deleted tasks stay here for 30 days, then they're gone with their runs.", Modifier.padding(bottom = 12.dp))
         val list = gone
         when {
+            refused.isNotEmpty() -> Hint(refused, color = Skin.bad)
             away -> Hint("The trash is on the server, and it can't be reached.", color = Skin.bad)
             list == null -> Hint("One moment…")
             list.isEmpty() -> Hint("The trash is empty.")
@@ -119,7 +124,7 @@ fun TrashPage(model: Model, t: Times) {
                         Text(task.title, style = Type.strong)
                         Hint("${task.scheduleText} · deleted ${t.ago(task.deletedAt)}")
                     }
-                    Btn("Restore", { model.direct("Restored “${task.title}”.") { it.restoreTask(task.id); again++ } })
+                    if (model.rights.canRun) Btn("Restore", { model.direct("Restored “${task.title}”.") { it.restoreTask(task.id); again++ } })
                 }
             }
         }

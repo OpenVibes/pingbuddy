@@ -9,8 +9,10 @@ import com.openvibes.pingbuddy.data.Copy
 import com.openvibes.pingbuddy.data.KeystoreLock
 import com.openvibes.pingbuddy.data.Live
 import com.openvibes.pingbuddy.data.Lock
+import com.openvibes.pingbuddy.data.Rights
 import com.openvibes.pingbuddy.data.Row
 import com.openvibes.pingbuddy.data.Run
+import com.openvibes.pingbuddy.data.Session
 import com.openvibes.pingbuddy.data.Store
 import com.openvibes.pingbuddy.data.Sync
 import com.openvibes.pingbuddy.data.User
@@ -64,6 +66,15 @@ open class PingBuddyApp : Application() {
     /** Whether the last try reached the server. */
     val reachable = MutableStateFlow(true)
 
+    /** The server's own sentence when a request was refused with 403; empty otherwise. */
+    val refusedBy = MutableStateFlow("")
+
+    private val rightsNow = MutableStateFlow(Rights())
+    /** What the signed-in person may do; updated from session and `/auth/me`. */
+    val rights: StateFlow<Rights> = rightsNow
+
+    fun canUse(): Boolean = rightsNow.value.canSee
+
     /** The app is on the screen: notifications still come, without a sound. */
     var inFront = false
 
@@ -89,6 +100,7 @@ open class PingBuddyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         store = Store(this, lock())
+        rightsNow.value = store.rights()
         notifier = Notifier(this).apply { createChannels() }
         live = Live({ current.value }, { store.api() }) { now().toEpochMilli() }
         sync = Sync({ current.value }, { store.api() }, ::now, Told())
@@ -125,6 +137,10 @@ open class PingBuddyApp : Application() {
     fun api(): Api? = store.api()
 
     fun startWatching() {
+        if (!canUse()) {
+            LiveService.sync(this, false)
+            return
+        }
         SyncWorker.schedule(this)
         LiveService.sync(this, store.stayConnected)
     }
@@ -155,15 +171,57 @@ open class PingBuddyApp : Application() {
 
     // ---- the server
 
+    /** Reads `/auth/me` and saves the latest rights. */
+    suspend fun refreshMe(): User? {
+        val api = api() ?: return null
+        return try {
+            val me = api.meOrNull()
+            if (me != null) {
+                store.saveUser(me)
+                rightsNow.value = store.rights()
+                if (rightsNow.value.canSee) refusedBy.value = ""
+            }
+            reachable.value = true
+            if (store.expired) store.expired = false
+            me
+        } catch (e: ApiError) {
+            reachable.value = e.status > 0
+            if (e.signedOut) store.expired = true
+            if (e.refused) {
+                refusedBy.value = e.message.orEmpty()
+                LiveService.sync(this, false)
+            }
+            throw e
+        }
+    }
+
     /** Sends and fetches. The phone's copy keeps working whatever happens here. */
     suspend fun syncNow() {
         try {
+            val api = api() ?: return
+            val me = api.meOrNull()
+            if (me != null) {
+                store.saveUser(me)
+                rightsNow.value = store.rights()
+                if (!rightsNow.value.canSee) {
+                    reachable.value = true
+                    refusedBy.value = ""
+                    LiveService.sync(this, false)
+                    surfaces()
+                    return
+                }
+            }
             withContext(Dispatchers.IO) { sync.run() }
             if (store.expired) store.expired = false
+            refusedBy.value = ""
             reachable.value = true
         } catch (e: ApiError) {
             reachable.value = e.status > 0
             if (e.signedOut) store.expired = true
+            if (e.refused) {
+                refusedBy.value = e.message.orEmpty()
+                LiveService.sync(this, false)
+            }
             throw e
         } finally {
             withContext(NonCancellable) {
@@ -181,7 +239,8 @@ open class PingBuddyApp : Application() {
             again?.cancel()
             return true
         } catch (e: IOException) {
-            if (current.value?.waiting?.value?.isNotEmpty() == true && (e as? ApiError)?.signedOut != true) {
+            val stop = (e as? ApiError)?.let { it.signedOut || it.refused } == true
+            if (current.value?.waiting?.value?.isNotEmpty() == true && !stop) {
                 SyncWorker.soon(this)
                 val pause = Acts.pause(tries++)
                 val old = again
@@ -212,6 +271,7 @@ open class PingBuddyApp : Application() {
         var wait = 2_000L
         while (true) {
             val api = api() ?: return@withLock
+            if (!canUse()) return@withLock
             try {
                 coroutineScope {
                     var job: Job? = null
@@ -237,11 +297,15 @@ open class PingBuddyApp : Application() {
                     store.expired = true
                     return@withLock
                 }
+                if (e.refused) {
+                    refusedBy.value = e.message.orEmpty()
+                    return@withLock
+                }
             } catch (_: IOException) {
             }
             // A stream that broke says little: networks change under it all the time. A real request decides if this is offline.
             trySync()
-            if (store.expired) return@withLock
+            if (store.expired || refusedBy.value.isNotEmpty() || !canUse()) return@withLock
             delay(wait)
             wait = (wait * 2).coerceAtMost(60_000L)
         }
@@ -253,16 +317,33 @@ open class PingBuddyApp : Application() {
     suspend fun signIn(server: String, email: String, password: String, device: String, name: String? = null) {
         val door = Api(server, null)
         val session = if (name != null) door.register(name.trim(), email.trim(), password) else door.login(email.trim(), password, device)
+        enter(server, session)
+    }
+
+    /** Finishes single sign-on after returning from the browser. */
+    suspend fun finishSso(server: String, code: String, verifier: String, device: String) {
+        enter(server, Api(server, null).finish(code, verifier, device))
+    }
+
+    private suspend fun enter(server: String, session: Session) {
         val owner = ownerOf(session.user)
         val was = current.value
         store.saveSession(server, session.token, session.user, owner)
+        rightsNow.value = store.rights()
+        refusedBy.value = ""
         reachable.value = true
         if (was == null || was.owner != owner) {
             notifier.cancelAll()
             current.value = Book(File(books, owner)).also { withContext(Dispatchers.IO) { it.load() } }
         }
-        startWatching()     // before the first sync, which can take long or be cut off
-        trySync()
+        if (canUse()) {
+            startWatching()     // before the first sync, which can take long or be cut off
+            trySync()
+        } else {
+            SyncWorker.cancel(this)
+            LiveService.sync(this, false)
+            surfaces()
+        }
     }
 
     /** What waits here for other accounts. */
@@ -271,6 +352,8 @@ open class PingBuddyApp : Application() {
     /** Signing out: nothing stays in the shade, and the copy is deleted. Unsent words stay for next time. */
     suspend fun forget() {
         store.clearSession()
+        rightsNow.value = store.rights()
+        refusedBy.value = ""
         again?.cancel()
         SyncWorker.cancel(this)
         LiveService.sync(this, false)

@@ -37,6 +37,7 @@ import com.openvibes.pingbuddy.MainActivity
 import com.openvibes.pingbuddy.PingBuddyApp
 import com.openvibes.pingbuddy.R
 import com.openvibes.pingbuddy.data.Copy
+import com.openvibes.pingbuddy.data.Rights
 import com.openvibes.pingbuddy.logic.Say
 import com.openvibes.pingbuddy.logic.Times
 import com.openvibes.pingbuddy.ui.Skin
@@ -51,8 +52,9 @@ class NowWidget : GlanceAppWidget() {
         app.book.value?.let { b -> withContext(Dispatchers.IO) { b.load() } }
         provideContent {
             val book by app.book.collectAsState()
+            val rights by app.rights.collectAsState()
             val c by (book?.view ?: none).collectAsState()
-            Now(c, book != null, app.times())
+            Now(c, book != null, rights, app.times())
         }
     }
 
@@ -71,7 +73,7 @@ private fun open(context: Context, where: String) = actionStartActivity(
 )
 
 @Composable
-private fun Now(c: Copy, signedIn: Boolean, t: Times) {
+private fun Now(c: Copy, signedIn: Boolean, rights: Rights, t: Times) {
     val context = LocalContext.current
     val asks = c.today.needsYou.size
     val entries = c.today.needsYou.map { Entry(Say.title(it, c), Say.firstLine(it.question).ifEmpty { "Needs you" }, Skin.warn, "run:${it.id}") } +
@@ -81,13 +83,14 @@ private fun Now(c: Copy, signedIn: Boolean, t: Times) {
         Row(GlanceModifier.fillMaxWidth().clickable(open(context, "today")).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Image(ImageProvider(R.drawable.ic_launcher_foreground), null, GlanceModifier.size(26.dp))
             Text(
-                when { !signedIn -> "PingBuddy"; asks > 0 -> "$asks need${if (asks == 1) "s" else ""} you"; c.today.paused -> "All runs are paused"; c.today.active > 0 -> "${c.today.active} running"; else -> "Nothing needs you" },
-                GlanceModifier.defaultWeight().padding(start = 6.dp), maxLines = 1, style = TextStyle(color = ColorProvider(if (asks > 0) Skin.warn else Skin.text), fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                when { !signedIn || !rights.canSee -> "PingBuddy"; asks > 0 -> "$asks need${if (asks == 1) "s" else ""} you"; c.today.paused -> "All runs are paused"; c.today.active > 0 -> "${c.today.active} running"; else -> "Nothing needs you" },
+                GlanceModifier.defaultWeight().padding(start = 6.dp), maxLines = 1, style = TextStyle(color = ColorProvider(if (asks > 0 && rights.canSee) Skin.warn else Skin.text), fontSize = 15.sp, fontWeight = FontWeight.Bold),
             )
-            if (signedIn && !c.isEmpty) Text(t.clock(java.time.Instant.ofEpochMilli(c.here)), style = TextStyle(color = ColorProvider(Skin.muted), fontSize = 12.sp))
+            if (signedIn && rights.canSee && !c.isEmpty) Text(t.clock(java.time.Instant.ofEpochMilli(c.here)), style = TextStyle(color = ColorProvider(Skin.muted), fontSize = 12.sp))
         }
         when {
             !signedIn -> Note("Open PingBuddy to sign in.")
+            !rights.canSee -> Note(if (rights.waiting) "Waiting for an admin to let you in." else "Nothing is switched on for your account yet.")
             entries.isEmpty() -> Note("Nothing is scheduled.")
             else -> LazyColumn(GlanceModifier.defaultWeight()) {
                 items(entries.size, { (entries[it].where + entries[it].about).hashCode().toLong() }) { i ->

@@ -1,9 +1,12 @@
 package com.openvibes.pingbuddy.ui
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.PersistableBundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -26,9 +29,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.openvibes.pingbuddy.data.ApiError
 import com.openvibes.pingbuddy.data.Key
+import com.openvibes.pingbuddy.data.Rights
 import com.openvibes.pingbuddy.logic.Times
 import java.io.IOException
+
+/** Browser page for managing people (admins) or the person's own account. */
+fun peoplePath(rights: Rights): String = if (rights.admin) "/app/#/settings/people" else "/app/#/settings/account"
 
 private val scopes = listOf(
     Triple("full", "Everything", "Can make, change and run tasks, and answer questions."), Triple("read", "Read", "Can look at everything, changes nothing."),
@@ -40,6 +48,7 @@ private val scopes = listOf(
 fun KeysPart(model: Model, t: Times) {
     var keys by remember { mutableStateOf<List<Key>?>(null) }
     var away by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf("") }
     var again by remember { mutableIntStateOf(0) }
     var making by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
@@ -48,6 +57,9 @@ fun KeysPart(model: Model, t: Times) {
         try {
             keys = model.app.api()?.keys().orEmpty()
             away = false
+            refused = ""
+        } catch (e: ApiError) {
+            if (e.refused) refused = e.message.orEmpty() else away = true
         } catch (_: IOException) {
             away = true
         }
@@ -55,17 +67,20 @@ fun KeysPart(model: Model, t: Times) {
     Section("Keys")
     Card {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            keys?.forEach { k ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(k.name, style = Type.strong)
-                        Hint((scopes.firstOrNull { it.first == k.scope }?.second ?: k.scope) + " · " + (k.lastUsedAt?.let { "last used ${t.ago(it)}" } ?: "never used"))
+            if (refused.isNotEmpty()) Hint(refused, color = Skin.bad)
+            else {
+                keys?.forEach { k ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(k.name, style = Type.strong)
+                            Hint((scopes.firstOrNull { it.first == k.scope }?.second ?: k.scope) + " · " + (k.lastUsedAt?.let { "last used ${t.ago(it)}" } ?: "never used"))
+                        }
+                        Btn("Remove", { removing = k }, look = Look.Danger)
                     }
-                    Btn("Remove", { removing = k }, look = Look.Danger)
                 }
+                if (away) Hint("The keys are on the server, and it can't be reached.") else if (keys?.isEmpty() == true) Hint("No keys yet.")
+                Btn("New key", { making = true }, Modifier.padding(top = 6.dp), icon = Icons.Add, enabled = !away)
             }
-            if (away) Hint("The keys are on the server, and it can't be reached.") else if (keys?.isEmpty() == true) Hint("No keys yet.")
-            Btn("New key", { making = true }, Modifier.padding(top = 6.dp), icon = Icons.Add, enabled = !away)
         }
     }
     removing?.let { k ->
@@ -116,6 +131,7 @@ fun copy(context: Context, text: String) {
 @Composable
 fun Account(model: Model) {
     val store = model.store
+    val context = LocalContext.current
     var name by remember { mutableStateOf(store.name) }
     var current by remember { mutableStateOf("") }
     var new by remember { mutableStateOf("") }
@@ -129,6 +145,14 @@ fun Account(model: Model) {
             Field(name, { name = it }, "Name", action = ImeAction.Done)
             if (name.trim() != store.name && name.isNotBlank()) Btn("Save name", { model.direct("Saved.") { it.rename(name.trim()); store.saveName(name.trim()) } }, Modifier.padding(top = 6.dp))
             Wrap(Modifier.padding(top = 12.dp)) {
+                Btn("People and account", {
+                    val url = store.server + peoplePath(model.rights)
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: ActivityNotFoundException) {
+                        model.say("This phone has no browser.")
+                    }
+                })
                 Btn("Change password", { changing = true })
                 Btn("Sign out everywhere", { leaving = true }, look = Look.Danger)
             }

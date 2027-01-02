@@ -54,7 +54,7 @@ fun TodayPage(model: Model, c: Copy, t: Times) {
                     Heading("Today", style = Type.title, color = Skin.text)
                     Hint(t.day(t.now))
                 }
-                Btn("New task", { model.open("task:new") }, look = Look.Primary)
+                if (model.rights.canRun) Btn("New task", { model.open("task:new") }, look = Look.Primary)
             }
         }
         items(old, { "old-${it.op}" }) { StillWanted(model, it, t) }
@@ -158,7 +158,7 @@ private fun RunningCard(model: Model, c: Copy, t: Times, r: Run) {
                 line.ifEmpty { if (r.status == "queued") "Waiting for a runner…" else "Waiting for output…" }, style = Type.mono, color = if (line.isEmpty()) Skin.muted else Skin.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).background(Skin.ground).border(1.dp, Skin.line, Corner).padding(10.dp).semantics { contentDescription = "Last line: $line" },
             )
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) { Btn("Stop", { model.act(model.app.acts().stop(r.id, name)) }) }
+            if (model.rights.canRun) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) { Btn("Stop", { model.act(model.app.acts().stop(r.id, name)) }) }
         }
     }
 }

@@ -90,10 +90,12 @@ private fun Chat(model: Model, c: Copy, t: Times, a: Agent) {
             }
             if (list.more) item("more") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Btn("Earlier turns", { scope.launch { list.older() } }, look = Look.Quiet) } }
         }
-        Line()
-        Column(Modifier.padding(horizontal = 14.dp).navigationBarsPadding()) {
-            if (!a.enabled) Hint("This agent is turned off, so it takes no messages.", Modifier.padding(vertical = 14.dp))
-            else Words(model, "agent:${a.id}", "Message ${a.name}", "Send") { model.message(a, it) }
+        if (model.rights.canRun) {
+            Line()
+            Column(Modifier.padding(horizontal = 14.dp).navigationBarsPadding()) {
+                if (!a.enabled) Hint("This agent is turned off, so it takes no messages.", Modifier.padding(vertical = 14.dp))
+                else Words(model, "agent:${a.id}", "Message ${a.name}", "Send") { model.message(a, it) }
+            }
         }
     }
 }
@@ -116,7 +118,7 @@ private fun Turn(model: Model, c: Copy, t: Times, a: Agent, r: Run) = Column(Mod
                 val (word, tone) = Say.chip(r)
                 Chip(word, tone)
                 Text(a.statusLine.ifEmpty { "Working…" }, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-                Btn("Stop", { model.act(model.app.acts().stop(r.id, a.name)) })
+                if (model.rights.canRun) Btn("Stop", { model.act(model.app.acts().stop(r.id, a.name)) })
             }
         }
         r.trigger == "undo" -> Note(if (r.status == "done") r.result.ifEmpty { "Undone." } else Say.firstLine(r.error).ifEmpty { "Couldn't undo it." })
@@ -131,7 +133,7 @@ private fun Turn(model: Model, c: Copy, t: Times, a: Agent, r: Run) = Column(Mod
     if (r.trigger != "undo") listOf("AGENT.md" to "Instructions updated", "MEMORY.md" to "Memory updated").filter { it.first in r.changed }.forEach { (_, words) ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Hint(words + if (r.commit.isEmpty()) "" else " · ${r.commit.take(7)}", Modifier.weight(1f))
-            if (r.commit.isNotEmpty()) Btn("Undo", { model.act(model.app.acts().undoChange(a, r.commit)) }, look = Look.Quiet)
+            if (model.rights.canRun && r.commit.isNotEmpty()) Btn("Undo", { model.act(model.app.acts().undoChange(a, r.commit)) }, look = Look.Quiet)
         }
     }
     Row(Modifier.clip(Corner).clickable(role = Role.Button, onClickLabel = "Open this turn") { model.open("run:${r.id}") }.defaultMinSize(minHeight = 48.dp).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -173,7 +175,7 @@ private fun ProfileOf(model: Model, c: Copy, t: Times, a: Agent) {
                     Text(h.subject.ifEmpty { h.commit.take(7) }, style = Type.body)
                     Hint(listOf(t.ago(h.at), h.files.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · "))
                 }
-                Btn("Undo", { undoing = h }, look = Look.Quiet)
+                if (model.rights.canRun) Btn("Undo", { undoing = h }, look = Look.Quiet)
             }
         }
         Section("Scheduled tasks")
@@ -186,7 +188,7 @@ private fun ProfileOf(model: Model, c: Copy, t: Times, a: Agent) {
                 Hint(Say.next(task, t))
             }
         }
-        Btn("New task for ${a.name}", { model.newTaskFor(a) }, Modifier.padding(top = 8.dp), icon = Icons.Add)
+        if (model.rights.canRun) Btn("New task for ${a.name}", { model.newTaskFor(a) }, Modifier.padding(top = 8.dp), icon = Icons.Add)
         Section("Instructions")
         Card { if (p.instructions.isEmpty()) Hint("Written by the setup turn.", Modifier.padding(14.dp)) else Written(p.instructions, Modifier.padding(14.dp)) }
         if (p.skills.isNotEmpty() || a.skills.isNotEmpty()) {
@@ -207,7 +209,7 @@ private fun ProfileOf(model: Model, c: Copy, t: Times, a: Agent) {
                 Fact("Conversation", if (a.sessionId.isNotEmpty()) "going" else "the next message starts a new one")
             }
         }
-        if (a.sessionId.isNotEmpty()) Btn("New conversation", { fresh = true }, Modifier.padding(top = 10.dp))
+        if (model.rights.canRun && a.sessionId.isNotEmpty()) Btn("New conversation", { fresh = true }, Modifier.padding(top = 10.dp))
         Hint("Its name, role and settings are changed in the web app.", Modifier.padding(top = 10.dp))
     }
     undoing?.let { h ->

@@ -62,8 +62,12 @@ class Store(context: Context, private val lock: Lock = KeystoreLock) {
     /** Whose copy and outbox this is. Empty when signed out. */
     val owner: String get() = prefs.getString("owner", "").orEmpty()
 
-    /** Only the account that owns the server may pause everything. */
+    /** Only the account that owns the server (or an admin) may pause everything. */
     val isOwner: Boolean get() = prefs.getBoolean("is_owner", false)
+    val isAdmin: Boolean get() = if (prefs.contains("admin")) prefs.getBoolean("admin", false) else isOwner
+    val features: Set<String>? get() = if (prefs.getBoolean("has_features", false)) prefs.getStringSet("features", emptySet()).orEmpty() else null
+    val status: String get() = prefs.getString("status", "active").orEmpty()
+    fun rights(): Rights = Rights(isAdmin, features, status)
 
     /** The session ended on the server. What the phone keeps is still readable; what was done waits. */
     var expired: Boolean by flag("expired")
@@ -86,6 +90,9 @@ class Store(context: Context, private val lock: Lock = KeystoreLock) {
         return (if (server.isBlank() || secret.isNullOrBlank()) null else Api(server, secret)).also { open = it }
     }
 
+    /** The server and the email only, for the next try. */
+    fun remember(base: String, who: String) = prefs.edit { putString("server", base); putString("email", who) }
+
     @Synchronized
     fun saveSession(base: String, token: String, user: User, owner: String) {
         open = null
@@ -93,11 +100,26 @@ class Store(context: Context, private val lock: Lock = KeystoreLock) {
             putString("server", base)
             putString("token", lock.lock(token))
             putString("email", user.email)
-            putString("name", user.name)
+            writeUser(user)
             putString("owner", owner)
-            putBoolean("is_owner", user.isOwner)
             remove("expired")
         }
+    }
+
+    fun saveUser(user: User) = prefs.edit(commit = true) { writeUser(user) }
+
+    private fun android.content.SharedPreferences.Editor.writeUser(user: User) {
+        putString("name", user.name)
+        putBoolean("is_owner", user.isOwner)
+        if (user.admin != null) putBoolean("admin", user.admin) else remove("admin")
+        if (user.features != null) {
+            putBoolean("has_features", true)
+            putStringSet("features", user.features.toSet())
+        } else {
+            remove("has_features")
+            remove("features")
+        }
+        putString("status", user.status)
     }
 
     fun saveName(name: String) = prefs.edit { putString("name", name) }
@@ -107,7 +129,7 @@ class Store(context: Context, private val lock: Lock = KeystoreLock) {
     fun clearSession() {
         open = null
         prefs.edit(commit = true) {
-            listOf("token", "owner", "is_owner", "name", "stay_connected", "expired").forEach(::remove)
+            listOf("token", "owner", "is_owner", "admin", "has_features", "features", "status", "name", "stay_connected", "expired").forEach(::remove)
             prefs.all.keys.filter { it.startsWith("draft:") && it != "draft:$SHARED" }.forEach(::remove)
         }
     }
